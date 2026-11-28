@@ -55,10 +55,16 @@ const STAFF_LINKS = [
  * Two words max, so "TMP QA" gives TQ and a one-word name gives one
  * letter rather than two from the same word.
  */
+/**
+ * Two letters always (v0.105.2): a first and a last name give their
+ * initials ("Anna K…" → AK), and a single name gives its first two letters
+ * (Anna → AN, Aviv → AV) — one letter each made both founders "A".
+ */
 export function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return "?";
-  return words.slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
+  if (words.length === 1) return [...words[0]].slice(0, 2).join("").toUpperCase();
+  return words.slice(0, 2).map((w) => [...w][0]!.toUpperCase()).join("");
 }
 
 /**

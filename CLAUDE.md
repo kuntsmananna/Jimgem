@@ -1829,19 +1829,29 @@ Storage.
 - **The Instagram link is `@gemsjellybites`** (`INSTAGRAM_URL` /
   `INSTAGRAM_HANDLE` in `pay/copy.ts`); the old address led nowhere.
 
+**The avatar is two letters** (v0.105.2, `initials` in `Nav.tsx`): a
+first and last name give their initials, a single name its first two
+letters — one letter made both founders "A". The names come from
+Settings → Team.
+
 ### v0.105 — event sales announced, help where it applies, a way back to the till
 
-- **Three What's new pages for selling at events** (admins), released
-  2026-11-28: setting one up, the register, and self-service — each says
-  how to work the thing, because **the same pages are the Events screens'
-  help**. Their ids are `EVENTS_HELP` in `announcement.ts`; art keys
-  `events-setup`, `register`, `self-service`; item marks `store`, `deal`,
-  `cash`, `qr`, `handover`, `stats`.
+- **Six What's new pages for selling at events** (admins; three in
+  v0.105.0, broken down to six in v0.105.2 at the owner's ask), in the
+  order a seller meets them — set it up, what's on the table, before the
+  doors open, ringing up a sale, the customer paying by themselves, handing
+  over and how it went — each saying how to work the thing, because **the
+  same pages are the Events screens' help**. Their ids are `EVENTS_HELP`
+  in `announcement.ts` and their order `EVENTS_HELP_ORDER`; the three
+  v0.105.0 ids were kept so nobody is re-shown what they closed. Art keys
+  `events-setup`, `event-table`, `event-before`, `register`,
+  `self-service`, `event-hand-over` (a `FakeQr` draws the codes); item
+  marks `store`, `deal`, `cash`, `qr`, `handover`, `stats`.
 - **`EventsHelp`** (`components/events/EventsHelp.tsx`) opens those pages
-  as "How it works" (`WhatsNew`'s new `title`, with `replay`): all three on
-  the Events list and the setup screen, "How the day works" (register +
-  self-service) on the On the day card, Help on the register, and the
-  self-service page on the signs. **A round help mark, not a labelled
+  as "How it works" (`WhatsNew`'s new `title`, with `replay`): all six on
+  the Events list and the setup screen, the day's four on the On the day
+  card ("How the day works"), the selling three on the register, and
+  getting ready plus self-service on the signs. **A round help mark, not a labelled
   button** (v0.105.1, `compact`), everywhere but the black On the day card.
 - **The setup screen's header holds one line on a phone** (v0.105.1): the
   title does not wrap, the last-edited caption is laptop-only, and the two

@@ -3,19 +3,19 @@
 import { useState } from "react";
 import { CircleHelp } from "lucide-react";
 import { WhatsNew } from "@/components/WhatsNew";
-import { ANNOUNCEMENTS, EVENTS_HELP } from "@/lib/announcement";
+import { ANNOUNCEMENTS, EVENTS_HELP, EVENTS_HELP_ORDER } from "@/lib/announcement";
 
 type HelpPage = keyof typeof EVENTS_HELP;
 
 /**
  * "How it works" on the Events screens (v0.104.12): the same pages the
  * event-sales release was announced with, opened again where they apply —
- * all three on the Events list and the setup screen, the register's and
- * the self-service one on the register, the self-service one on the signs.
- * `start` is the page it opens on; the rest follow in order.
+ * all six on the Events list and the setup screen, the day's four on the
+ * On the day card, the selling three on the register, and getting ready
+ * plus self-service on the signs. Shown in the order `pages` names them.
  */
 export function EventsHelp({
-  pages = ["setup", "register", "selfService"],
+  pages = [...EVENTS_HELP_ORDER],
   label = "How it works",
   tone = "light",
   compact = false,

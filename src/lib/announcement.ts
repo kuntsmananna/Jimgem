@@ -32,7 +32,10 @@ export type AnnouncementArt =
   | "order-times"
   | "events-setup"
   | "register"
-  | "self-service";
+  | "self-service"
+  | "event-table"
+  | "event-before"
+  | "event-hand-over";
 
 export type ItemIcon =
   | "amount"
@@ -85,22 +88,30 @@ export interface Announcement {
 
 /**
  * The event-sales pages, also the Events screens' help (`EventsHelp`): the
- * same three pages are announced once on arrival and can be opened again
- * from a "How it works" button wherever they apply. Ids are exported so
- * those buttons name the pages they open.
+ * same pages are announced once on arrival and opened again from a help
+ * mark wherever they apply. They walk a seller's day in order — set it up,
+ * fill the table, get ready, ring sales up, let customers pay by
+ * themselves, hand over and look back. Ids are exported so those buttons
+ * name the pages they open; the three from v0.104.12 keep their ids, so
+ * nobody is re-shown what they already closed.
  */
 export const EVENTS_HELP = {
   setup: "v0.104-events-setup",
+  table: "v0.105-events-table",
+  beforeDay: "v0.105-events-before-day",
   register: "v0.104-events-register",
   selfService: "v0.104-events-self-service",
+  handOver: "v0.105-events-hand-over",
 } as const;
+
+/** The pages in the order a seller meets them — what the help marks show. */
+export const EVENTS_HELP_ORDER = ["setup", "table", "beforeDay", "register", "selfService", "handOver"] as const;
 
 export const ANNOUNCEMENTS: Announcement[] = [
   /*
-   * v0.100-v0.104 — selling at events, announced together once the whole
-   * of it worked end to end (v0.104.12). Admins only: events, the register
-   * and the money are theirs. Each page says how to work the thing, not
-   * only that it exists, since the same pages are the Events screens' help.
+   * v0.100-v0.105 — selling at events. Admins only: events, the register
+   * and the money are theirs. Listed in the seller's order; the arrival
+   * popup shows whichever of them a person has not yet seen.
    */
   {
     id: EVENTS_HELP.setup,
@@ -108,27 +119,77 @@ export const ANNOUNCEMENTS: Announcement[] = [
     audience: ["admin"],
     art: "events-setup",
     title: "Sell at markets and pop-ups",
-    lede: "Set an event up once — what's on the table, the prices and the deals — then sell from your phone on the day.",
+    lede: "Set an event up once at your desk, then sell from a phone on the day — cash, card, or customers paying by themselves.",
     items: [
       {
         icon: "store",
-        title: "Set one up",
-        text: "Events → New event. The name, date and hours, the place and who sells — then how customers pay: at the register, by themselves, or both.",
+        title: "Make the event",
+        text: "Events → New event. Give it a name, the date, From and Until, the place, and who is selling.",
       },
       {
+        icon: "card",
+        title: "Choose how customers pay",
+        text: "At the register (a seller rings it up), by themselves (they scan a sign and pay on their phone), or both. Most stalls want both.",
+      },
+      {
+        icon: "bell",
+        title: "Save as you go",
+        text: "Save draft keeps it for later. The column on the right ticks off what's done, so you can see what is still missing.",
+      },
+    ],
+  },
+  {
+    id: EVENTS_HELP.table,
+    released: "2026-11-28",
+    audience: ["admin"],
+    art: "event-table",
+    title: "What's on the table",
+    lede: "The boxes you sell are your saved presets — the same mixes you already use for orders.",
+    items: [
+      {
         icon: "basket",
-        title: "What's on the table",
-        text: "Pick your saved presets as the boxes you sell, with this event's price and how many you bring. Stock counts down as you sell.",
+        title: "Add the boxes",
+        text: "Pick each preset you are bringing. It comes with its own name and colours, so the register and the signs already look right.",
+      },
+      {
+        icon: "amount",
+        title: "This event's price",
+        text: "Each box gets a price for this event only. Changing it here never touches your orders or other events.",
+      },
+      {
+        icon: "jelly",
+        title: "How many you bring",
+        text: "With stock counting on, type how many of each box you bring. The register then shows how many are left and won't sell more than that.",
       },
       {
         icon: "deal",
         title: "Deals",
-        text: "A bundle, a percent off, every Nth box free or a special price. The one that saves the customer most applies — never two at once.",
+        text: "\"3 for ₪120\", \"10% off from 2 boxes\", \"every 4th box free\" or a special price on one box — for every box or only some. If two could apply, the one that saves the customer most wins, never both.",
       },
+    ],
+  },
+  {
+    id: EVENTS_HELP.beforeDay,
+    released: "2026-11-28",
+    audience: ["admin"],
+    art: "event-before",
+    title: "Before the doors open",
+    lede: "Three things to do once the table is set up — the evening before is fine.",
+    items: [
       {
         icon: "bell",
-        title: "Ready to sell",
-        text: "The side column ticks itself off as you fill it in. Press Save — ready to sell, and the register and the shop open.",
+        title: "Save — ready to sell",
+        text: "Until then the register and the customers' shop stay closed. A draft can't take money by mistake.",
+      },
+      {
+        icon: "print",
+        title: "Print the signs",
+        text: "On the event's page, Print signs. One sign per box (scanning it puts that box in the basket) or one for the whole stall, as you chose. Hebrew and English on each.",
+      },
+      {
+        icon: "store",
+        title: "Put the register on the seller's phone",
+        text: "In the black On the day card, the seller scans the QR with their phone camera and signs in. On the day, a floating Register button on every page leads straight back to it.",
       },
     ],
   },
@@ -137,28 +198,28 @@ export const ANNOUNCEMENTS: Announcement[] = [
     released: "2026-11-28",
     audience: ["admin"],
     art: "register",
-    title: "The register",
-    lede: "The seller's phone at the stall: tap the boxes, take the money, next customer.",
+    title: "Ringing up a sale",
+    lede: "The register is a tile per box. Tap what the customer takes, then take the money.",
     items: [
       {
-        icon: "store",
-        title: "Open it",
-        text: "On the event's page, On the day → Open the register, or scan its QR with the seller's phone. While an event sells today, a floating Register button is on every page.",
+        icon: "basket",
+        title: "Build the basket",
+        text: "Each tap adds a box; the small − takes one back. The black bar shows what's in it, the deal that applies and the total — worked out for you.",
       },
       {
         icon: "cash",
         title: "Cash",
-        text: "Tap the boxes, then Cash. The sale is recorded there and then.",
+        text: "Tap Cash. The sale is recorded there and then, the screen turns green, and Next customer clears it.",
       },
       {
         icon: "card",
         title: "Card",
-        text: "Tap Charge and turn the phone round: the customer scans the QR and pays on their own phone. The register turns green by itself once SUMIT confirms.",
+        text: "Tap Charge and turn the phone round. The customer scans the QR with their own camera and pays there. Your screen turns green by itself a few seconds after SUMIT confirms.",
       },
       {
-        icon: "stats",
-        title: "How it went",
-        text: "Events → Stats beside an event: customers, takings, the busiest quarter-hours and what sold. Takings count in the Dashboard and the Biz Plan too.",
+        icon: "sync",
+        title: "If they change their mind",
+        text: "While it waits: Paid cash instead, or Cancel. If they paid but the screen never turned green, keep the sale — the night check finds the payment and records it.",
       },
     ],
   },
@@ -167,23 +228,48 @@ export const ANNOUNCEMENTS: Announcement[] = [
     released: "2026-11-28",
     audience: ["admin"],
     art: "self-service",
-    title: "Customers pay by themselves",
-    lede: "Put a QR sign on the table. Customers fill a basket and pay on their phone, then show you the proof.",
+    title: "The customer pays by themselves",
+    lede: "What the customer sees on their own phone, from scanning a sign to the proof they show you.",
     items: [
       {
-        icon: "print",
-        title: "Print the signs",
-        text: "On the event's page, Print signs — one per box or one for the stall, in Hebrew and English.",
+        icon: "qr",
+        title: "Scan and fill the basket",
+        text: "Scanning a box's sign adds that box; scanning another adds to the same basket. They can change amounts, see the deal and the total.",
       },
       {
-        icon: "qr",
-        title: "The customer pays",
-        text: "They scan, add boxes and pay by card. Their phone then shows a coloured code and a clock that ticks — a screenshot can't fake the clock.",
+        icon: "card",
+        title: "Pay by card",
+        text: "Pay takes them to SUMIT's secure page. Nothing is charged before that, and a basket nobody pays for is simply forgotten.",
       },
+      {
+        icon: "clock",
+        title: "The proof screen",
+        text: "After paying, their phone shows the amount, a two-character code on a colour, a clock that ticks, and what they took. It says \"Show this screen to the staff\".",
+      },
+    ],
+  },
+  {
+    id: EVENTS_HELP.handOver,
+    released: "2026-11-28",
+    audience: ["admin"],
+    art: "event-hand-over",
+    title: "Handing over, and how it went",
+    lede: "Check the customer's screen against your register, give the boxes, and look back once it's over.",
+    items: [
       {
         icon: "handover",
-        title: "You hand over",
-        text: "On the register, Self-service sales lists every paid one with the same code and colour. Check it matches, give the boxes, press Handed over — their screen moves on by itself.",
+        title: "Check it on your phone",
+        text: "On the register, Self-service sales turns black with \"N to hand over\". Open it: each paid sale has the same code and colour as the customer's screen. The clock on their screen should be ticking — a screenshot stands still.",
+      },
+      {
+        icon: "select",
+        title: "Press Handed over",
+        text: "Give the boxes, then press Handed over beside that sale. Their screen moves on to a thank-you by itself. Shown again, it says \"Handed over at 14:32\" — don't hand over twice.",
+      },
+      {
+        icon: "stats",
+        title: "After the event",
+        text: "Events → Stats: customers, takings, the busiest quarter-hours, what sold, every sale and a spreadsheet. The takings count in the Dashboard and the Biz Plan.",
       },
     ],
   },

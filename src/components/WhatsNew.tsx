@@ -296,6 +296,9 @@ const ART: Record<AnnouncementArt, () => React.JSX.Element> = {
   "events-setup": EventsSetupIllustration,
   register: RegisterIllustration,
   "self-service": SelfServiceIllustration,
+  "event-table": EventTableIllustration,
+  "event-before": EventBeforeIllustration,
+  "event-hand-over": EventHandOverIllustration,
 };
 
 /** One release: its picture, its heading, what it changed. */
@@ -890,34 +893,44 @@ function EventsSetupIllustration() {
   );
 }
 
-/** v0.104: the register on a phone — two tiles, the black bar, Cash and Charge. */
+/** v0.104: the register's basket beside the card screen it turns into. */
 function RegisterIllustration() {
   return (
     <div aria-hidden className="relative h-48 overflow-hidden rounded-2xl bg-band">
-      <Cube color={SERIES_COLORS.midori} className="top-4 left-5 size-5 rotate-[-12deg]" />
-      <Cube color={SERIES_COLORS.jasmine} className="right-5 bottom-4 size-6 rotate-[16deg]" />
-      <div className="absolute top-3 bottom-0 left-1/2 flex w-44 -translate-x-1/2 flex-col gap-1.5 rounded-t-[22px] border-4 border-b-0 border-black bg-cream p-2">
-        <div className="grid grid-cols-2 gap-1.5">
+      <Cube color={SERIES_COLORS.midori} className="top-3 left-1/2 size-5 rotate-[-12deg]" />
+      <div className="absolute top-3 bottom-0 left-6 flex w-36 flex-col gap-1.5 rounded-t-[20px] border-4 border-b-0 border-black bg-cream p-1.5 max-md:left-3 max-md:w-32">
+        <div className="grid grid-cols-2 gap-1">
           {[SERIES_COLORS.berry, SERIES_COLORS.midori].map((color, i) => (
-            <span key={i} className={`relative flex h-14 flex-col justify-between rounded-lg border-2 bg-card p-1.5 ${i === 0 ? "border-black" : "border-line"}`}>
+            <span key={i} className={`relative flex h-12 flex-col justify-between rounded-lg border-2 bg-card p-1 ${i === 0 ? "border-black" : "border-line"}`}>
               <Cubes colors={[color, color, color]} />
-              <span className="text-[8px] font-bold text-ink">₪45</span>
+              <span className="flex justify-between text-[7px] font-bold text-ink">
+                ₪45<span className="text-ink-soft">{i === 0 ? "18 left" : "24 left"}</span>
+              </span>
               {i === 0 && (
-                <span className="absolute top-1 right-1 flex size-4 items-center justify-center rounded-full bg-black text-[8px] font-bold text-cream">2</span>
+                <span className="absolute top-0.5 right-0.5 flex size-3.5 items-center justify-center rounded-full bg-black text-[7px] font-bold text-cream">2</span>
               )}
             </span>
           ))}
         </div>
-        <div className="mt-auto rounded-xl bg-black p-2 text-cream">
-          <p className="flex justify-between text-[9px] font-bold">
+        <div className="mt-auto rounded-lg bg-black p-1.5 text-cream">
+          <p className="flex justify-between text-[8px] font-bold">
             <span>To pay</span>
-            <span className="font-display text-sm font-extrabold">₪90</span>
+            <span className="font-display text-xs font-extrabold">₪90</span>
           </p>
-          <p className="mt-1.5 grid grid-cols-[1fr_2fr] gap-1 text-[8px] font-bold">
-            <span className="rounded-full border border-cream/40 py-1 text-center">Cash</span>
-            <span className="rounded-full bg-cream py-1 text-center text-black">Charge ₪90</span>
+          <p className="mt-1 grid grid-cols-[1fr_2fr] gap-1 text-[7px] font-bold">
+            <span className="rounded-full border border-cream/40 py-0.5 text-center">Cash</span>
+            <span className="rounded-full bg-cream py-0.5 text-center text-black">Charge ₪90</span>
           </p>
         </div>
+      </div>
+      <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-lg font-bold text-ink-soft max-md:hidden">→</span>
+      <div className="absolute top-3 right-6 bottom-0 flex w-36 flex-col items-center rounded-t-[20px] border-4 border-b-0 border-black bg-black px-2 pt-2 text-cream max-md:right-3 max-md:w-32">
+        <p className="text-[7px] font-bold text-cream/75">Scan with your camera to pay</p>
+        <p className="font-display text-lg leading-none font-extrabold">₪90</p>
+        <span className="mt-1.5 rounded-lg bg-white p-1">
+          <FakeQr size={52} />
+        </span>
+        <p className="mt-1.5 text-[7px] font-bold text-tile-peach">Waiting for the payment…</p>
       </div>
     </div>
   );
@@ -954,6 +967,144 @@ function SelfServiceIllustration() {
           <span className="flex-1 text-[9px] font-bold text-ink">₪90</span>
           <Check size={10} className="text-accent" />
         </p>
+      </div>
+    </div>
+  );
+}
+
+/** A QR-looking square — a fixed pattern, purely a picture. */
+function FakeQr({ size }: { size: number }) {
+  const cells = 9;
+  const on = (x: number, y: number) => {
+    const finder = (cx: number, cy: number) => x >= cx && x < cx + 3 && y >= cy && y < cy + 3 && !(x === cx + 1 && y === cy + 1);
+    if (finder(0, 0) || finder(6, 0) || finder(0, 6)) return true;
+    return (x * 7 + y * 3 + x * y) % 3 === 0;
+  };
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${cells} ${cells}`} shapeRendering="crispEdges">
+      {Array.from({ length: cells * cells }, (_, i) => {
+        const x = i % cells;
+        const y = Math.floor(i / cells);
+        return on(x, y) ? <rect key={i} x={x} y={y} width={1} height={1} fill="#2A2520" /> : null;
+      })}
+    </svg>
+  );
+}
+
+/** v0.105: the table — boxes with this event's price and count, and the four kinds of deal. */
+function EventTableIllustration() {
+  const rows = [
+    { name: "Mix · 9", color: SERIES_COLORS.berry, price: "45", brought: "40" },
+    { name: "Midori · 9", color: SERIES_COLORS.midori, price: "45", brought: "30" },
+    { name: "Jasmine · 4", color: SERIES_COLORS.jasmine, price: "25", brought: "50" },
+  ];
+  return (
+    <div aria-hidden className="relative h-48 overflow-hidden rounded-2xl bg-band">
+      <div className="absolute inset-x-6 top-3 flex flex-col gap-1.5 rounded-xl bg-card p-2.5 shadow-md max-md:inset-x-3">
+        <p className="grid grid-cols-[1fr_3.5rem_3.5rem] text-[8px] font-bold tracking-wide text-ink-soft uppercase">
+          <span>Box</span>
+          <span className="text-center">Price</span>
+          <span className="text-center">Brought</span>
+        </p>
+        {rows.map((r) => (
+          <p key={r.name} className="grid grid-cols-[1fr_3.5rem_3.5rem] items-center gap-1 text-[10px]">
+            <span className="flex items-center gap-1.5 font-bold text-ink">
+              <span className="jelly-cube size-3.5" style={cubeColors(r.color)} />
+              {r.name}
+            </span>
+            <span className="rounded-md bg-cream px-1.5 py-0.5 text-center font-bold text-ink">₪{r.price}</span>
+            <span className="rounded-md bg-cream px-1.5 py-0.5 text-center font-bold text-ink">{r.brought}</span>
+          </p>
+        ))}
+        <p className="mt-0.5 flex flex-wrap gap-1">
+          {["3 for ₪120", "10% from 2", "4th free", "₪40 on Mix"].map((d) => (
+            <span key={d} className="flex items-center gap-1 rounded-full bg-tile-peach px-1.5 py-0.5 text-[8px] font-bold text-ink">
+              <Tag size={8} />
+              {d}
+            </span>
+          ))}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** v0.105: a printed page of signs beside the On the day card with the register's QR. */
+function EventBeforeIllustration() {
+  const signs = [
+    { name: "Mix · 9", color: SERIES_COLORS.berry },
+    { name: "Midori · 9", color: SERIES_COLORS.midori },
+    { name: "Jasmine · 4", color: SERIES_COLORS.jasmine },
+    { name: "Berry · 4", color: SERIES_COLORS.berry },
+  ];
+  return (
+    <div aria-hidden className="relative h-48 overflow-hidden rounded-2xl bg-band">
+      <div className="absolute top-3 left-6 grid w-40 rotate-[-3deg] grid-cols-2 gap-1 rounded-md bg-white p-1.5 shadow-md max-md:left-3 max-md:w-36">
+        {signs.map((sign) => (
+          <span key={sign.name} className="flex flex-col items-center gap-0.5 rounded border border-dashed border-line p-1">
+            <span className="jelly-cube size-2.5" style={cubeColors(sign.color)} />
+            <FakeQr size={30} />
+            <span className="text-[6px] font-bold text-ink">{sign.name} · ₪45</span>
+          </span>
+        ))}
+      </div>
+      <div className="absolute top-5 right-6 flex w-36 flex-col items-center rounded-xl bg-black p-2 text-cream shadow-md max-md:right-3 max-md:w-32">
+        <p className="self-start text-[9px] font-extrabold">On the day</p>
+        <p className="self-start text-[7px] text-cream/70">The seller scans this to open the register</p>
+        <span className="mt-1.5 rounded-md bg-white p-1">
+          <FakeQr size={44} />
+        </span>
+        <span className="mt-1.5 w-full rounded-full bg-cream py-1 text-center text-[8px] font-bold text-black">Open the register</span>
+      </div>
+      <span className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black py-1 ps-1 pe-2.5 text-[8px] font-bold text-cream shadow-md">
+        <span className="flex size-4 items-center justify-center rounded-full bg-accent">
+          <Store size={9} />
+        </span>
+        Register · Friday market
+      </span>
+    </div>
+  );
+}
+
+/** v0.105: the register's self-service strip opened, and the stats it adds up to. */
+function EventHandOverIllustration() {
+  const bars = [3, 6, 9, 7, 4, 8, 5];
+  return (
+    <div aria-hidden className="relative h-48 overflow-hidden rounded-2xl bg-band">
+      <div className="absolute top-3 left-6 w-44 rounded-xl bg-card p-2 shadow-md max-md:left-3 max-md:w-40">
+        <p className="flex items-center gap-1 rounded-lg bg-black px-2 py-1 text-[8px] font-bold text-cream">
+          <ScanLine size={9} />
+          <span className="flex-1 whitespace-nowrap">Self-service</span>
+          <span className="rounded-full bg-tile-peach px-1.5 whitespace-nowrap text-ink">1 to hand over</span>
+        </p>
+        <p className="mt-1.5 flex items-center gap-1.5 rounded-lg border border-ink/20 p-1">
+          <span className="flex h-6 w-7 items-center justify-center rounded-md font-display text-[10px] font-extrabold text-white" style={{ background: "#d9577f" }}>R4</span>
+          <span className="flex-1 text-[8px] font-bold text-ink">₪45 · 1 × Mix</span>
+          <span className="rounded-full bg-black px-1.5 py-0.5 text-[7px] font-bold text-cream">Handed over</span>
+        </p>
+        <p className="mt-1 flex items-center gap-1.5 rounded-lg bg-cream p-1">
+          <span className="flex h-6 w-7 items-center justify-center rounded-md font-display text-[10px] font-extrabold text-white" style={{ background: "#3f6fb5" }}>T2</span>
+          <span className="flex-1 text-[8px] font-bold text-ink">₪90 · 2 × Midori</span>
+          <span className="flex items-center gap-0.5 text-[7px] font-bold text-accent">
+            <Check size={8} />
+            14:32
+          </span>
+        </p>
+      </div>
+      <div className="absolute right-6 bottom-3 w-36 rounded-xl bg-card p-2 shadow-md max-md:right-3 max-md:w-32">
+        <p className="flex items-center justify-between text-[8px] font-bold text-ink">
+          <span className="flex items-center gap-1">
+            <ChartColumn size={9} />
+            Stats
+          </span>
+          <span className="font-display text-xs font-extrabold">₪2,340</span>
+        </p>
+        <p className="mt-1.5 flex h-12 items-end gap-1">
+          {bars.map((h, i) => (
+            <span key={i} className="flex-1 rounded-t-sm bg-accent" style={{ height: `${h * 10}%` }} />
+          ))}
+        </p>
+        <p className="mt-1 text-[7px] text-ink-soft">52 customers · sales per 15 min</p>
       </div>
     </div>
   );

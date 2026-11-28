@@ -713,7 +713,7 @@ function OnTheDay({
             Open the register
           </Link>
           <div className="mt-2 flex justify-center">
-            <EventsHelp pages={["register", "selfService"]} label="How the day works" tone="dark" />
+            <EventsHelp pages={["beforeDay", "register", "selfService", "handOver"]} label="How the day works" tone="dark" />
           </div>
           {/* Self-service (v0.102): the signs to print, and the shop they
               open. Only once the event has a shop address (migration 042). */}
