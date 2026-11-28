@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { TextInput } from "@/components/Field";
 import { HeaderSlot } from "@/components/HeaderSlot";
@@ -39,6 +40,7 @@ export function SearchInput({
   label,
   size = "sm",
   className = "w-56",
+  collapsible = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -49,10 +51,37 @@ export function SearchInput({
   /** `md` for the phone header — a thumb's target, and 16px. See SIZES. */
   size?: keyof typeof SIZES;
   className?: string;
+  /**
+   * Fold to a round search button when its container is narrower than
+   * 50rem (v0.104.2, the Expenses header) — the nearest `@container`
+   * ancestor decides, not the window. A press opens the field and focuses
+   * it; it folds again on leaving it empty, and never while it holds a
+   * query, since a search you cannot see is a filter you forget is on.
+   */
+  collapsible?: boolean;
 }) {
   const scale = SIZES[size];
+  const [open, setOpen] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const folds = collapsible && !open && !value;
   return (
-    <div className={`fields-lit relative flex items-center ${className}`}>
+    <>
+      {folds && (
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(true);
+            // After the field is drawn, which is this same commit.
+            requestAnimationFrame(() => field.current?.focus());
+          }}
+          aria-label={label}
+          title={placeholder}
+          className="press hidden h-7.5 w-7.5 shrink-0 items-center justify-center rounded-full border border-ink/15 bg-card text-ink-soft hover:text-ink @max-[50rem]:flex"
+        >
+          <Search size={scale.icon} aria-hidden />
+        </button>
+      )}
+    <div className={`fields-lit relative flex items-center ${className} ${folds ? "@max-[50rem]:hidden" : ""}`}>
       <Search
         size={scale.icon}
         aria-hidden
@@ -62,6 +91,7 @@ export function SearchInput({
           primitive exists for: it carries the placeholder that
           `:placeholder-shown` needs to classify the field. */}
       <TextInput
+        ref={field}
         type="search"
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -82,6 +112,7 @@ export function SearchInput({
             onChange("");
           }
         }}
+        onBlur={() => setOpen(false)}
       />
       {value && (
         <button
@@ -95,6 +126,7 @@ export function SearchInput({
         </button>
       )}
     </div>
+    </>
   );
 }
 
@@ -120,6 +152,7 @@ export function PageSearch({
   placeholder,
   label,
   className = "w-56",
+  collapsible = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -127,11 +160,13 @@ export function PageSearch({
   label: string;
   /** The toolbar copy's width. The header copy always fills its slot. */
   className?: string;
+  /** The toolbar copy folds to a button in a narrow container — see SearchInput. */
+  collapsible?: boolean;
 }) {
   const props = { value, onChange, placeholder, label };
   return (
     <>
-      <SearchInput {...props} className={`${className} max-md:hidden`} />
+      <SearchInput {...props} collapsible={collapsible} className={`${className} max-md:hidden`} />
       <HeaderSlot>
         <SearchInput {...props} size="md" className="w-full" />
       </HeaderSlot>

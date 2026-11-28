@@ -8,7 +8,7 @@ import type { ExpenseCategory, PaymentMethod, StaffAccount } from "@/lib/setting
 import { BarBreakdown, type BreakdownSlice } from "@/components/charts/BarBreakdown";
 import { LineChart } from "@/components/charts/LineChart";
 import { CHART_COLORS, EXPENSE_PALETTE } from "@/lib/chartPalette";
-import { CalendarDays, CreditCard, Maximize2, Plus, Repeat, Tags, Trash2, UserRound } from "lucide-react";
+import { CalendarDays, CreditCard, Plus, Repeat, Tags, Trash2, UserRound } from "lucide-react";
 import { expenseCategoryIconElement } from "@/lib/icons";
 import { formatOrderDate } from "@/lib/orderTypes";
 import { currencyExact as currency } from "@/lib/money";
@@ -47,6 +47,7 @@ export function ExpensesClient({
   vatRate,
   recurring,
   collapsedPanes,
+  openedPanes,
 }: {
   periods: ExpensePeriod[];
   categories: ExpenseCategory[];
@@ -58,6 +59,8 @@ export function ExpensesClient({
   recurring: RecurringSummary;
   /** Folded when the page loaded, read from the cookie — see paneFolds.ts. */
   collapsedPanes: ExpensePane[];
+  /** Opened on purpose, overriding the narrow window's auto-fold. */
+  openedPanes: ExpensePane[];
 }) {
   const router = useRouter();
   const defaultPeriod = periods.find((p) => p.key !== "general" && p.entries.length > 0)?.key ?? periods[0]?.key;
@@ -70,6 +73,7 @@ export function ExpensesClient({
   const needle = query.trim();
   const undoToast = useUndoToast();
   const [collapsed, setCollapsed] = useState<Set<ExpensePane>>(() => new Set(collapsedPanes));
+  const [opened, setOpened] = useState<Set<ExpensePane>>(() => new Set(openedPanes));
 
   /**
    * Fold a side pane away, or bring it back.
@@ -79,11 +83,19 @@ export function ExpensesClient({
    * only reads it to decide what to paint first — so re-rendering the page
    * to change a grid template would cost a round trip for nothing.
    */
-  function togglePane(pane: ExpensePane) {
-    const next = new Set(collapsed);
-    if (!next.delete(pane)) next.add(pane);
-    setCollapsed(next);
-    writePrefCookie(EXPENSE_PANES_COOKIE, serializeCollapsedPanes(next));
+  function setPane(pane: ExpensePane, fold: boolean) {
+    const nextFolded = new Set(collapsed);
+    const nextOpened = new Set(opened);
+    if (fold) {
+      nextFolded.add(pane);
+      nextOpened.delete(pane);
+    } else {
+      nextFolded.delete(pane);
+      nextOpened.add(pane);
+    }
+    setCollapsed(nextFolded);
+    setOpened(nextOpened);
+    writePrefCookie(EXPENSE_PANES_COOKIE, serializeCollapsedPanes(nextFolded, nextOpened));
   }
 
   const period = periods.find((p) => p.key === selectedKey) ?? periods[periods.length - 1];
@@ -228,6 +240,16 @@ export function ExpensesClient({
 
   const periodsFolded = collapsed.has("periods");
   const chartsFolded = collapsed.has("charts");
+  /**
+   * Nobody has said either way, so the window decides (v0.104.2): below
+   * `AUTO_FOLD` the charts give their width to the list, whose header and
+   * columns need it more. Done in CSS — both the rail and the pane are
+   * rendered and each hidden at the other's width, and the grid template
+   * switches through two custom properties — so the first paint is already
+   * right, which a width read in the browser could not be.
+   */
+  const chartsAuto = !chartsFolded && !opened.has("charts");
+  const periodsTrack = periodsFolded ? RAIL_WIDTH : "200px";
   /*
     On a phone this page is the list and nothing else. The two flanks are
     not *rendered* rather than hidden in CSS — a `BarBreakdown`, a
@@ -274,24 +296,25 @@ export function ExpensesClient({
     // the template is computed rather than written as a class, because
     // Tailwind cannot generate one that changes at runtime.
     <div
-      className="grid gap-6 max-md:block"
+      className="grid gap-6 [grid-template-columns:var(--cols)] max-md:block min-[1360px]:[grid-template-columns:var(--cols-wide)]"
       style={
         mobile
           ? undefined
-          : {
-              gridTemplateColumns: `${periodsFolded ? RAIL_WIDTH : "200px"} 2.2fr ${chartsFolded ? RAIL_WIDTH : "0.85fr"}`,
-            }
+          : ({
+              "--cols": `${periodsTrack} 2.2fr ${chartsFolded || chartsAuto ? RAIL_WIDTH : "0.85fr"}`,
+              "--cols-wide": `${periodsTrack} 2.2fr ${chartsFolded ? RAIL_WIDTH : "0.85fr"}`,
+            } as React.CSSProperties)
       }
     >
       <UndoToast offer={undoToast.offer} onDismiss={undoToast.dismiss} />
       {!mobile &&
         (periodsFolded ? (
-        <PaneRail label={period?.label ?? "Periods"} side="left" onExpand={() => togglePane("periods")} />
+        <PaneRail label={period?.label ?? "Periods"} side="left" onExpand={() => setPane("periods", false)} />
       ) : (
         <section className="min-w-0 rounded-card border border-line bg-card p-4">
           <div className="flex items-center justify-between gap-1 px-2">
             <h2 className="font-display text-base font-bold text-ink">Periods</h2>
-            <FoldButton side="left" title="Fold the periods away" onClick={() => togglePane("periods")} />
+            <FoldButton side="left" title="Fold the periods away" onClick={() => setPane("periods", true)} />
           </div>
           <ul className="mt-2 flex flex-col gap-1">
             {periods.map((p) => (
@@ -312,7 +335,7 @@ export function ExpensesClient({
 
       {/* No card on a phone: the expense cards *are* the content, and a
           card of cards is one border too many. */}
-      <section className="min-w-0 rounded-card border border-line bg-card p-6 max-md:border-0 max-md:bg-transparent max-md:p-0">
+      <section className="@container min-w-0 rounded-card border border-line bg-card p-6 max-md:border-0 max-md:bg-transparent max-md:p-0">
         {/*
           The figures lead on a phone, above the filters (v0.82 — the same
           order the Orders page took in v0.81): what the period came to is
@@ -367,23 +390,33 @@ export function ExpensesClient({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-3 max-md:hidden">
-          <div className="flex items-baseline gap-2">
-            <h2 className="font-display text-lg font-bold text-ink">{period?.label}</h2>
-            {/* Which convention these figures are in, beside them rather
+        {/*
+          The laptop's header (v0.104.2): the period large, then each figure
+          as a number over its caption rather than a line of prose, which
+          spent the row's width on the words. The section is a container,
+          so the header answers its own width rather than the window's —
+          both flanks open on a 13" laptop leave the list ~650px. Narrower
+          than that the search folds to a button and Add drops its second word, and
+          past even that the controls wrap under the figures, right-aligned,
+          rather than overflowing the card.
+        */}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 max-md:hidden">
+          <div className="flex items-center gap-4">
+            <h2 className="font-display text-2xl leading-none font-extrabold whitespace-nowrap text-ink">{period?.label}</h2>
+            {/* Which convention these figures are in, under them rather
                 than in a settings pane — the switch is in the nav and its
                 effect is here. */}
-            <span className="text-sm font-semibold text-ink tabular-nums">{currency(total)}</span>
-            <span className="text-[11px] font-semibold text-ink-soft">{vatLabel}</span>
+            <HeaderFigure value={currency(total)} caption={vatLabel} />
             <RecurringNote recurring={recurring} />
           </div>
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2">
             <PageSearch
               value={query}
               onChange={setQuery}
               placeholder="Search expenses"
               label="Search expenses by business, description or category"
               className="w-44"
+              collapsible
             />
             <FilterDropdown
               label="Category"
@@ -399,14 +432,14 @@ export function ExpensesClient({
             />
             <button
               onClick={() => setAdding(true)}
-              className="press flex items-center gap-1.5 rounded-full bg-black px-3 py-1.5 text-xs font-semibold text-cream"
+              aria-label="Add expense"
+              className="press flex items-center gap-1.5 rounded-full bg-black px-3.5 py-2 text-sm font-semibold whitespace-nowrap text-cream"
             >
-              <Plus size={13} />
-              Add expense
+              <Plus size={15} />
+              Add<span className="@max-[52rem]:hidden"> expense</span>
             </button>
           </div>
         </div>
-
 
         {(adding || editing) && (
           <ExpenseFormModal
@@ -482,18 +515,23 @@ export function ExpensesClient({
         </button>
       </section>
 
+      {!mobile && chartsAuto && (
+        <div className="flex min-[1360px]:hidden">
+          <PaneRail label="Charts" side="right" onExpand={() => setPane("charts", false)} />
+        </div>
+      )}
       {!mobile &&
         (chartsFolded ? (
-          <PaneRail label="Charts" side="right" onExpand={() => togglePane("charts")} />
+          <PaneRail label="Charts" side="right" onExpand={() => setPane("charts", false)} />
         ) : (
-        <div className="flex min-w-0 flex-col gap-6">
+        <div className={`flex min-w-0 flex-col gap-6 ${chartsAuto ? "max-[1359px]:hidden" : ""}`}>
           <section className="min-w-0 rounded-card border border-line bg-card p-6">
             {/* The fold sits on the first card's heading because it is the
                 top of the column — one control for all three, where the eye
                 already is when it reaches them. */}
             <div className="flex items-center justify-between gap-1">
               <h2 className="font-display text-base font-bold text-ink">Category breakdown</h2>
-              <FoldButton side="right" title="Fold the charts away" onClick={() => togglePane("charts")} />
+              <FoldButton side="right" title="Fold the charts away" onClick={() => setPane("charts", true)} />
             </div>
             <div className="mt-4">
               <BarBreakdown slices={slices} />
@@ -604,8 +642,17 @@ function ExpenseRow({
         if ((event.target as HTMLElement).closest("button, input, select, a")) return;
         onOpen();
       }}
+      // The whole row is what opens an expense (v0.104.2 dropped the
+      // separate open button), so it takes focus and opens on Enter or
+      // Space too — only when the row itself has focus, as on Orders.
+      tabIndex={0}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+        event.preventDefault();
+        onOpen();
+      }}
       style={{ "--i": Math.min(index, 12) } as React.CSSProperties}
-      className="motion-row hover-line group grid min-w-0 cursor-pointer grid-cols-[5.25rem_9rem_minmax(0,1fr)_minmax(0,1.6fr)_auto_auto] items-center gap-x-2 rounded-xl border border-line bg-card/70 px-3 py-2 text-sm"
+      className="motion-row hover-line group grid min-w-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-accent/50 grid-cols-[5.25rem_9rem_minmax(0,1fr)_minmax(0,1.6fr)_auto_auto] items-center gap-x-2 rounded-xl border border-line bg-card/70 px-3 py-2 text-sm"
     >
       {/*
         Date, description and amount are the row: when, what for, what it
@@ -614,7 +661,7 @@ function ExpenseRow({
         No year — the period says which one, and repeating it on every row
         is noise down the column.
       */}
-      <DateCell date={entry.date} onChange={(date) => onPatch({ date })} onOpen={onOpen} />
+      <DateCell date={entry.date} onChange={(date) => onPatch({ date })} />
 
       {/* A chip, because a category is a class the row belongs to rather
           than a value it holds — the same reasoning the order type chip
@@ -730,15 +777,7 @@ function ExpenseRow({
  * rather than beside it: `showPicker()` needs a real date input, and one
  * that is only a target would take space on every row for nothing.
  */
-function DateCell({
-  date,
-  onChange,
-  onOpen,
-}: {
-  date: string;
-  onChange: (date: string) => void;
-  onOpen: () => void;
-}) {
+function DateCell({ date, onChange }: { date: string; onChange: (date: string) => void }) {
   const input = useRef<HTMLInputElement>(null);
 
   return (
@@ -765,19 +804,6 @@ function DateCell({
           aria-hidden
         />
       </span>
-      {/* Opening the row rides here rather than beside the trash: two
-          icons a few pixels apart, one of them destructive, is a mis-click
-          waiting to happen. It used to be a column of its own between the
-          date and the category, which spent a column and a gutter — most
-          of the empty stretch between them — on a hover-only affordance. */}
-      <button
-        onClick={onOpen}
-        title="Open this expense"
-        aria-label="Open this expense"
-        className="reveals-on-hover opacity-0 rounded-full p-1 text-ink-soft transition group-hover:opacity-100 focus-visible:opacity-100 hover:bg-ink/10 hover:text-ink"
-      >
-        <Maximize2 size={13} />
-      </button>
     </span>
   );
 }
@@ -809,12 +835,24 @@ function RecurringNote({ recurring }: { recurring: RecurringSummary }) {
   if (recurring.series === 0) return null;
   const amount = view === "net" ? recurring.netTotal : recurring.total;
   return (
-    <span
+    <HeaderFigure
+      value={currency(amount)}
+      caption={
+        <>
+          <Repeat size={11} aria-hidden /> repeats monthly
+        </>
+      }
       title={`${recurring.series} ${recurring.series === 1 ? "cost repeats" : "costs repeat"} every month`}
-      className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-ink-soft"
-    >
-      <Repeat size={11} />
-      <span className="tabular-nums">{currency(amount)}</span> a month repeats
+    />
+  );
+}
+
+/** A figure in the Expenses header: the number, and under it what it is. */
+function HeaderFigure({ value, caption, title }: { value: string; caption: React.ReactNode; title?: string }) {
+  return (
+    <span title={title} className="flex shrink-0 flex-col">
+      <span className="text-lg leading-tight font-bold whitespace-nowrap text-ink tabular-nums">{value}</span>
+      <span className="inline-flex items-center gap-1 text-[11px] font-semibold whitespace-nowrap text-ink-soft">{caption}</span>
     </span>
   );
 }

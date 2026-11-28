@@ -32,8 +32,23 @@ export function parseCollapsedPanes(value: string | undefined): ExpensePane[] {
   return PANES.filter((pane) => folded.includes(pane));
 }
 
-export function serializeCollapsedPanes(panes: Set<ExpensePane>): string {
-  return PANES.filter((pane) => panes.has(pane)).join(",");
+/**
+ * Panes somebody opened on purpose (v0.104.2). The charts fold themselves
+ * on a window too narrow for them beside the list — see `AUTO_FOLD` — and
+ * this is what says the person wants them open anyway. Written as
+ * `charts-open` beside the folded names, so one cookie still holds it all.
+ */
+export function parseOpenedPanes(value: string | undefined): ExpensePane[] {
+  if (!value) return [];
+  const opened = value.split(",");
+  return PANES.filter((pane) => opened.includes(`${pane}-open`));
+}
+
+export function serializeCollapsedPanes(panes: Set<ExpensePane>, opened: Set<ExpensePane> = new Set()): string {
+  return [
+    ...PANES.filter((pane) => panes.has(pane)),
+    ...PANES.filter((pane) => opened.has(pane) && !panes.has(pane)).map((pane) => `${pane}-open`),
+  ].join(",");
 }
 
 /**

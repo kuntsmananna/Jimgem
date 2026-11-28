@@ -1768,6 +1768,27 @@ sides); it copied all 38 tables exactly and was removed in v0.104.1. The
 old database stays connected to nothing until it is deleted from Vercel →
 Storage.
 
+### v0.104.2 — the Expenses header fits a laptop
+
+- **The period is the heading at 24px, and each figure is a number over
+  its caption** (`HeaderFigure`: the total over "incl. VAT", the monthly
+  repeats over "repeats monthly") — a line of prose spent the row's width
+  on its words.
+- **The header answers its card's width, not the window's**: the middle
+  section is an `@container`. Below 52rem Add drops its second word, below
+  50rem the search folds to a round button (`SearchInput`'s
+  `collapsible`, which opens and focuses on a press and folds again only
+  when left empty — never while a query is on), and past even that the
+  controls wrap under the figures.
+- **The charts fold themselves below 1360px of window** unless somebody
+  opened them on purpose (`charts-open` in the panes cookie,
+  `parseOpenedPanes`). In CSS, not on a width read in the browser: both the
+  rail and the pane are rendered and each hidden at the other's width, and
+  the grid template switches between `--cols` and `--cols-wide`, so the
+  first paint is already right.
+- **An expense row has no open button**: the row is what opens it, and it
+  takes focus and opens on Enter or Space, the Orders table's rule.
+
 ## Data-fetching conventions
 
 - Server Components fetch DB data directly at render time (via
@@ -2498,11 +2519,8 @@ Storage.
   identify it. The trash is a column of its own inside the row and appears
   on hover — outside it, the amounts above and below shifted as the mouse
   moved, and on a trash can the word "Delete" is what the icon already
-  says. The row's "open this expense" button rides **inside the date cell**,
-  beside the button that changes the date: as a column of its own between
-  the date and the category it spent a column and a gutter — most of the
-  gap between them — on a hover-only affordance. It stays on that side and
-  nowhere near the trash, which is why it was there to begin with.
+  says. The row's "open this expense" button is gone (v0.104.2): the row itself
+  opens, by click or by Enter on a focused row.
 - **An expense can repeat every month**, and the ledger writes the next
   one itself (`recurring`, `recurring_series`,
   `scripts/migrate-028-recurring-expenses.sql`). Rent, insurance, the
