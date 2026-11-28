@@ -709,24 +709,27 @@ function OnTheDay({
                   ? "Print the QR signs for the table. Customers scan, pay and show you the proof screen."
                   : "Print the QR signs for the table. The shop opens once the event is saved as ready to sell."}
               </p>
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <Link
-                  href={`/events/${eventId}/signs`}
-                  className="press flex h-11 items-center justify-center gap-1.5 rounded-full bg-cream text-sm font-extrabold text-black"
-                >
-                  <Printer size={15} aria-hidden />
-                  Print signs
-                </Link>
-                <a
-                  href={`/shop/${shopToken}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="press flex h-11 items-center justify-center gap-1.5 rounded-full border border-cream/30 text-sm font-extrabold"
-                >
-                  <ExternalLink size={15} aria-hidden />
-                  The shop
-                </a>
-              </div>
+              <Link
+                href={`/events/${eventId}/signs`}
+                className="press mt-3 flex h-11 items-center justify-center gap-1.5 rounded-full bg-cream text-sm font-extrabold text-black"
+              >
+                <Printer size={15} aria-hidden />
+                Print signs
+              </Link>
+              {/* A quiet link, not a second button (v0.104.10, the owner's
+                  call): it is for checking prices and deals the way a
+                  customer will see them before the day, not something the
+                  seller does at the stall. A new tab, since the customer's
+                  page has no way back into the dashboard by design. */}
+              <a
+                href={`/shop/${shopToken}`}
+                target="_blank"
+                rel="noreferrer"
+                className="mx-auto mt-2.5 flex w-fit items-center gap-1.5 text-sm font-semibold text-cream/75 underline-offset-4 hover:text-cream hover:underline"
+              >
+                <ExternalLink size={14} aria-hidden />
+                Preview as a customer
+              </a>
             </div>
           )}
         </>
