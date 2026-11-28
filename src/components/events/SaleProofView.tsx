@@ -6,6 +6,7 @@ import { HandOverButton, LiveClock } from "@/components/events/ProofClient";
 import { JellyTray } from "@/components/events/JellyTray";
 import { FollowUs } from "@/app/pay/FollowUs";
 import { payCopy, type PayLang } from "@/app/pay/copy";
+import { PAY_CARD_CLASS } from "@/app/pay/card";
 import { currencyExact } from "@/lib/money";
 
 type CubeColor = { g: string; b: string; s: string };
@@ -59,7 +60,7 @@ export function SaleProofView({
 
   if (view === "proof") {
     return (
-      <div key="proof" className="motion-rise">
+      <main key="proof" className={PAY_CARD_CLASS}>
         <div className="-mx-6 -mt-6 rounded-t-[24px] px-5 pt-5 pb-5 text-center text-white" style={{ background: mark.color }}>
           <p className="font-display flex items-center justify-center gap-2 text-xl font-extrabold">
             <span className="motion-pop relative flex h-9 w-9 items-center justify-center rounded-full bg-white/20">
@@ -109,12 +110,15 @@ export function SaleProofView({
           {t.toThanks}
           <Forward size={15} aria-hidden />
         </button>
-      </div>
+      </main>
     );
   }
 
   return (
-    <div key="thanks" className="motion-rise">
+    // The card holds the thank-you; Follow us sits under it on the page
+    // (v0.104.9), and the page has no footer to repeat its links.
+    <>
+    <main key="thanks" className={PAY_CARD_CLASS}>
       <div className="flex items-center gap-3">
         <span className="motion-pop flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent text-cream">
           <CircleCheck size={24} strokeWidth={2} aria-hidden />
@@ -137,8 +141,6 @@ export function SaleProofView({
         </div>
       )}
 
-      <FollowUs lang={lang} title={t.followTitle} compact />
-
       {proof.selfService && (
         <button
           type="button"
@@ -149,6 +151,10 @@ export function SaleProofView({
           {t.backToProof}
         </button>
       )}
+    </main>
+    <div className="w-full max-w-sm">
+      <FollowUs lang={lang} title={t.followTitle} compact />
     </div>
+    </>
   );
 }

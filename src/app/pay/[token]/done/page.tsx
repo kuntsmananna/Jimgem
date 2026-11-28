@@ -59,14 +59,14 @@ export default async function PayDonePage({
 
   if (link.kind === "sale") {
     return (
-      <PayShell lang={lang} token={token} back="done">
+      <PayShell lang={lang} token={token} back="done" bare>
         <SaleProof token={token} lang={lang} amount={link.paidAmount ?? link.amount} />
       </PayShell>
     );
   }
 
   return (
-    <PayShell lang={lang} token={token} back="done">
+    <PayShell lang={lang} token={token} back="done" below={<FollowUs lang={lang} />}>
       <div className="flex flex-col items-center text-center">
         <span className="motion-pop flex h-16 w-16 items-center justify-center rounded-full bg-accent text-cream">
           <CircleCheck size={34} strokeWidth={2} aria-hidden />
@@ -81,8 +81,6 @@ export default async function PayDonePage({
         {link.receiptByEmail && <p className="mt-3 text-sm">{t.receiptOnWay}</p>}
         <p className="mt-4 text-base font-semibold">{t.thanks}</p>
       </div>
-
-      <FollowUs lang={lang} />
     </PayShell>
   );
 }

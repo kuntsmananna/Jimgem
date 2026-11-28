@@ -35,7 +35,7 @@ export default async function PayPage({
   if (link.status === "paid" && link.kind === "sale") {
     // Reopened after paying: the proof screen again, so it can still be shown.
     return (
-      <PayShell lang={lang} token={token} back="page">
+      <PayShell lang={lang} token={token} back="page" bare>
         <SaleProof token={token} lang={lang} amount={link.paidAmount ?? link.amount} />
       </PayShell>
     );

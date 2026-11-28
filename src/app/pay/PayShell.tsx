@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { GemsLogo } from "@/components/GemsLogo";
 import { INSTAGRAM_URL, PAY_LANG_COOKIE, payCopy, payLang, SITE_URL, type PayLang } from "./copy";
 import { currencyExact } from "@/lib/money";
+import { PAY_CARD_CLASS } from "./card";
 
 /**
  * The frame every customer-facing payment page sits in (v0.99, redrawn in
@@ -19,6 +20,8 @@ export function PayShell({
   token,
   back,
   langHref,
+  below,
+  bare = false,
   children,
 }: {
   lang: PayLang;
@@ -27,6 +30,17 @@ export function PayShell({
   back?: "page" | "done";
   /** Where the switch goes instead, for a page outside `/pay` (the shop). */
   langHref?: (code: PayLang) => string;
+  /**
+   * Under the card, on the page (v0.104.9): a thank-you's Follow us. A page
+   * that has one drops the footer, whose two links would say it again.
+   */
+  below?: React.ReactNode;
+  /**
+   * The children draw their own card (`PAY_CARD_CLASS`) and whatever goes
+   * under it — the sale's proof view, whose screens decide that between
+   * them. A bare page has no footer either: its thank-you carries the links.
+   */
+  bare?: boolean;
   children: React.ReactNode;
 }) {
   const t = payCopy(lang);
@@ -59,10 +73,10 @@ export function PayShell({
         </div>
       </div>
 
-      <main className="motion-rise mt-6 w-full max-w-sm rounded-[24px] border border-line bg-card p-6 shadow-[0_18px_40px_-28px_rgb(60_30_10/0.45)]">
-        {children}
-      </main>
+      {bare ? children : <main className={PAY_CARD_CLASS}>{children}</main>}
+      {below && <div className="w-full max-w-sm">{below}</div>}
 
+      {!bare && !below && (
       <footer className="mt-auto flex items-center gap-4 pt-8 text-sm font-semibold text-ink-soft">
         <a href={SITE_URL} className="hover:text-ink">
           gem-bites.com
@@ -72,6 +86,7 @@ export function PayShell({
           Instagram
         </a>
       </footer>
+      )}
     </div>
   );
 }

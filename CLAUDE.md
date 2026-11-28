@@ -1709,7 +1709,11 @@ paste, and the proof screen simply reads "not handed over".
   under a finger through `wobble.ts` and when the phone is shaken —
   behind a "Shake the phone" button where iOS must be asked, on touch
   screens only. Then Follow us (`FollowUs` in `pay/FollowUs.tsx`, shared
-  with the order thank-you; `compact` is the two buttons side by side).
+  with the order thank-you; `compact` is the two buttons side by side) —
+  **under the card on the page since v0.104.9**, and a page that carries
+  it drops `PayShell`'s footer, whose two links would repeat it (`below`,
+  or `bare` for the proof view, which draws its own card from
+  `PAY_CARD_CLASS` in `pay/card.ts`).
 - **`/events/<id>/signs`** (admin) prints the signs: a sign per box with
   its own QR, four to an A4, or one stall sign, as the setup chose; both
   languages, the box's deal on its sign. The QR points at the

@@ -20,8 +20,10 @@ export function InstagramMark({ size = 18 }: { size?: number }) {
  */
 export function FollowUs({ lang, title, compact = false }: { lang: PayLang; title?: string; compact?: boolean }) {
   const t = payCopy(lang);
+  // Under the card, on the page's own cream (v0.104.9): no box of its own,
+  // the card's edge already separates the thank-you from the ask.
   return (
-    <div className={`motion-stagger rounded-2xl bg-cream p-4 ${compact ? "mt-4 p-3.5" : "mt-6"}`}>
+    <div className={`motion-stagger px-1 text-center ${compact ? "mt-5" : "mt-6"}`}>
       <p className="font-bold">{title ?? t.followTitle}</p>
       {/* Compact (the event thank-you): the two buttons say enough. */}
       {!compact && <p className="mt-0.5 text-sm text-ink-soft">{t.followText}</p>}
