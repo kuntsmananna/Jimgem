@@ -40,6 +40,7 @@ import {
   ScanLine,
   Check,
 } from "lucide-react";
+import QRCode from "qrcode";
 import { cubeColors } from "@/components/JellyLoader";
 import { Modal, useModalScroller } from "@/components/Modal";
 import { JellyBlob, WiggleLines } from "@/components/JellyMode";
@@ -972,21 +973,20 @@ function SelfServiceIllustration() {
   );
 }
 
-/** A QR-looking square — a fixed pattern, purely a picture. */
-function FakeQr({ size }: { size: number }) {
-  const cells = 9;
-  const on = (x: number, y: number) => {
-    const finder = (cx: number, cy: number) => x >= cx && x < cx + 3 && y >= cy && y < cy + 3 && !(x === cx + 1 && y === cy + 1);
-    if (finder(0, 0) || finder(6, 0) || finder(0, 6)) return true;
-    return (x * 7 + y * 3 + x * y) % 3 === 0;
-  };
+/**
+ * A real QR code for the pictures (v0.105.2 — a made-up pattern did not
+ * read as one), drawn from the `qrcode` package's module matrix. Each
+ * points at the website, so a curious scan lands somewhere sensible.
+ */
+function FakeQr({ size, value = "https://gem-bites.com" }: { size: number; value?: string }) {
+  const { modules } = QRCode.create(value, { errorCorrectionLevel: "L" });
+  const n = modules.size;
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${cells} ${cells}`} shapeRendering="crispEdges">
-      {Array.from({ length: cells * cells }, (_, i) => {
-        const x = i % cells;
-        const y = Math.floor(i / cells);
-        return on(x, y) ? <rect key={i} x={x} y={y} width={1} height={1} fill="#2A2520" /> : null;
-      })}
+    <svg width={size} height={size} viewBox={`-1 -1 ${n + 2} ${n + 2}`} shapeRendering="crispEdges">
+      <rect x={-1} y={-1} width={n + 2} height={n + 2} fill="#fff" />
+      {Array.from({ length: n * n }, (_, i) =>
+        modules.data[i] ? <rect key={i} x={i % n} y={Math.floor(i / n)} width={1} height={1} fill="#2A2520" /> : null,
+      )}
     </svg>
   );
 }

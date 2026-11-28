@@ -92,16 +92,17 @@ export interface Announcement {
  * mark wherever they apply. They walk a seller's day in order — set it up,
  * fill the table, get ready, ring sales up, let customers pay by
  * themselves, hand over and look back. Ids are exported so those buttons
- * name the pages they open; the three from v0.104.12 keep their ids, so
- * nobody is re-shown what they already closed.
+ * name the pages they open. All six were renamed in v0.105.2 (the owner's
+ * ask) so everybody is shown the full six once more, the three closed in
+ * v0.105.0 included.
  */
 export const EVENTS_HELP = {
-  setup: "v0.104-events-setup",
-  table: "v0.105-events-table",
-  beforeDay: "v0.105-events-before-day",
-  register: "v0.104-events-register",
-  selfService: "v0.104-events-self-service",
-  handOver: "v0.105-events-hand-over",
+  setup: "v0.105.2-events-setup",
+  table: "v0.105.2-events-table",
+  beforeDay: "v0.105.2-events-before-day",
+  register: "v0.105.2-events-register",
+  selfService: "v0.105.2-events-self-service",
+  handOver: "v0.105.2-events-hand-over",
 } as const;
 
 /** The pages in the order a seller meets them — what the help marks show. */
@@ -650,9 +651,11 @@ export function dismissalFor(role: Role, shown: string[]): string[] | null {
 /**
  * At most this many pages in one popup. A login created today has seen
  * none of them, and a tour of every release since the spring is a
- * changelog rather than news; the oldest fall off the end.
+ * changelog rather than news; the oldest fall off the end. Six since
+ * v0.105.2, so the event-sales walkthrough arrives whole — a new login is
+ * already spared the old ones by `released` (see `getSeenAnnouncements`).
  */
-export const MAX_ANNOUNCEMENT_PAGES = 3;
+export const MAX_ANNOUNCEMENT_PAGES = 6;
 
 /**
  * What the arrival popup shows `role`, given the ids already dismissed:

@@ -1843,9 +1843,12 @@ Settings → Team.
   over and how it went — each saying how to work the thing, because **the
   same pages are the Events screens' help**. Their ids are `EVENTS_HELP`
   in `announcement.ts` and their order `EVENTS_HELP_ORDER`; the three
-  v0.105.0 ids were kept so nobody is re-shown what they closed. Art keys
+  v0.105.0 ids were first kept, then **all six renamed** (`v0.105.2-events-*`,
+  the owner's ask) so everybody, Anna included, is shown the whole six once
+  more. The pictures' QR codes are real (`FakeQr` draws the `qrcode`
+  package's matrix for gem-bites.com). Art keys
   `events-setup`, `event-table`, `event-before`, `register`,
-  `self-service`, `event-hand-over` (a `FakeQr` draws the codes); item
+  `self-service`, `event-hand-over`; item
   marks `store`, `deal`, `cash`, `qr`, `handover`, `stats`.
 - **`EventsHelp`** (`components/events/EventsHelp.tsx`) opens those pages
   as "How it works" (`WhatsNew`'s new `title`, with `replay`): all six on
@@ -2650,7 +2653,7 @@ Settings → Team.
   picture or the band) — so
   somebody who missed a release gets both at once rather than two popups
   on two visits, the older one arriving last. It is capped at
-  `MAX_ANNOUNCEMENT_PAGES` (3), because a login created today has seen none
+  `MAX_ANNOUNCEMENT_PAGES` (3; six since v0.105.2, so the event-sales walkthrough arrives whole), because a login created today has seen none
   of them and a tour of every release since the spring is a changelog —
   and the ones the cap leaves out are recorded as seen when the popup
   closes (`dismissalFor`: everything for that role from the newest page
