@@ -380,6 +380,7 @@ export function ExpensesClient({
             <SelectDropdown
               label="Period"
               icon={<CalendarDays size={13} />}
+              wordOnPhone={false}
               options={periods.map((p) => ({ id: p.key, label: p.label }))}
               value={selectedKey}
               onChange={setSelectedKey}
@@ -387,6 +388,7 @@ export function ExpensesClient({
             <FilterDropdown
               label="Category"
               icon={<Tags size={13} />}
+              wordOnPhone={false}
               options={categories
                 .filter((category) => countByCategory.has(category.name))
                 .map((category) => ({

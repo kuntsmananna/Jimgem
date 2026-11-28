@@ -26,9 +26,17 @@ function Dropdown({
   icon,
   summary,
   active,
+  wordOnPhone = true,
   children,
 }: {
   label: string;
+  /**
+   * False drops the written label below the breakpoint, leaving the mark
+   * and the value (v0.104.7, the Expenses chips — the owner's call): the
+   * sheet the chip opens is titled with the label anyway. Screen readers
+   * still read it (`sr-only`, not hidden).
+   */
+  wordOnPhone?: boolean;
   /**
    * A mark before the written label. It used to stand *in place of* the
    * label, which left Payment and Paid by as two different icons both
@@ -82,7 +90,7 @@ function Dropdown({
             {icon}
           </span>
         )}
-        <span className={active ? "text-cream/70" : ""}>{label}:</span>
+        <span className={`${active ? "text-cream/70" : ""} ${wordOnPhone ? "" : "max-md:sr-only"}`}>{label}:</span>
         <span>{summary}</span>
         <ChevronDown size={13} className={open ? "rotate-180 transition-transform" : "transition-transform"} />
       </button>
@@ -113,6 +121,7 @@ function Dropdown({
 export function SelectDropdown<T extends string>({
   label,
   icon,
+  wordOnPhone,
   options,
   value,
   onChange,
@@ -121,6 +130,8 @@ export function SelectDropdown<T extends string>({
   label: string;
   /** Drawn instead of the written label — see Dropdown. */
   icon?: ReactNode;
+  /** See Dropdown. */
+  wordOnPhone?: boolean;
   options: readonly { id: T; label: string }[];
   value: T;
   onChange: (value: T) => void;
@@ -130,7 +141,7 @@ export function SelectDropdown<T extends string>({
   const summary = options.find((option) => option.id === value)?.label ?? "";
 
   return (
-    <Dropdown label={label} icon={icon} summary={summary} active={active}>
+    <Dropdown label={label} icon={icon} summary={summary} active={active} wordOnPhone={wordOnPhone}>
       {(close) => (
         <>
           {options.map((option) => (
@@ -172,6 +183,7 @@ export function SelectDropdown<T extends string>({
 export function FilterDropdown<T extends string>({
   label,
   icon,
+  wordOnPhone,
   options,
   selected,
   onChange,
@@ -179,6 +191,8 @@ export function FilterDropdown<T extends string>({
   label: string;
   /** Drawn instead of the written label — see Dropdown. */
   icon?: ReactNode;
+  /** See Dropdown. */
+  wordOnPhone?: boolean;
   options: FilterOption<T>[];
   /** Empty means "no filter" — every value passes. */
   selected: Set<T>;
@@ -211,7 +225,7 @@ export function FilterDropdown<T extends string>({
     );
 
   return (
-    <Dropdown label={label} icon={icon} summary={summary} active={active}>
+    <Dropdown label={label} icon={icon} summary={summary} active={active} wordOnPhone={wordOnPhone}>
       {() => (
         <>
           {options.map((option) => (
