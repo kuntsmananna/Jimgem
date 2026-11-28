@@ -460,9 +460,8 @@ was actually bought sat quiet underneath it. The note is only repeated on
 the second line where the business is what led. **Since v0.82 the page
 takes the Orders page's v0.81 shape**: the figures lead as `FigureTile`s
 (`src/components/FigureTile.tsx`, now shared by both pages) — what the
-period came to and what repeats monthly where anything (the count of
-expenses went in v0.104.6, to give the two amounts room)
-does — the period and category chips sit under them, pinned under the
+period came to and what repeats monthly where anything does (the count
+of expenses went in v0.104.6, to give the two amounts room) — the period and category chips sit under them, pinned under the
 header while the list scrolls, and a card's subject is 22px in the display
 face with its amount at 18px. The category chip writes short words short
 through the same `shortLabel` (`src/components/shortLabel.ts`) the Orders
