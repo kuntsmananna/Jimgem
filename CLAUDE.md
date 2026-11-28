@@ -1792,6 +1792,17 @@ Storage.
 - **An expense row has no open button**: the row is what opens it, and it
   takes focus and opens on Enter or Space, the Orders table's rule.
 
+### v0.104.4 — the laptop nav holds one line
+
+- **The pills never wrap** (`whitespace-nowrap`; "Biz Plan" went onto two
+  lines) and give their padding first below 1280px, with the header's.
+- **The name, the version and Sign out are one menu behind the initials**
+  (`AccountMenu` in `Nav.tsx`, the owner's pick from three): ~200px of a
+  row that could not spare it, for things read or pressed rarely. What's
+  new, Jelly mode, Hide mode and the Money switch stay in the row.
+- **"Money:" is dropped below 1100px**, where the row is otherwise ~40px
+  too wide; measured to fit at 1024.
+
 ## Data-fetching conventions
 
 - Server Components fetch DB data directly at render time (via

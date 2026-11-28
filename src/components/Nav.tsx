@@ -4,7 +4,7 @@ import Link from "next/link";
 import { GemsLogo } from "@/components/GemsLogo";
 import { HeaderSlotTarget } from "@/components/HeaderSlot";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LogOut } from "lucide-react";
 import { logout } from "@/app/login/actions";
 import { useVatView } from "@/components/VatViewContext";
@@ -12,6 +12,7 @@ import { useIsAdmin } from "@/components/RoleContext";
 import { VAT_VIEW_LABEL, type VatView } from "@/lib/vatView";
 import { STAFF_HOME } from "@/lib/roles";
 import { WhatsNewButton } from "@/components/WhatsNew";
+import { usePopoverDismiss } from "@/components/useOverlayDismiss";
 import { JellyModeButton } from "@/components/JellyMode";
 import { HideModeButton } from "@/components/HideMode";
 
@@ -104,8 +105,8 @@ export function Nav({ name, version }: { name: string; version: string }) {
        along the bottom and the sheet behind More. */
     /* A step slimmer on a phone (`max-md:py-3`): it is sticky, so every
        pixel of it is taken from the list under it for as long as you scroll. */
-    <header ref={header} className="group/header print:hidden sticky top-0 z-30 flex items-center justify-between border-b border-line bg-cream/95 px-8 py-4 backdrop-blur max-md:px-4 max-md:py-3">
-      <div className="flex items-center gap-8">
+    <header ref={header} className="group/header print:hidden sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-line bg-cream/95 px-8 py-4 max-xl:px-5 backdrop-blur max-md:px-4 max-md:py-3">
+      <div className="flex items-center gap-8 max-xl:gap-5">
         {/* The mark itself, and still the way back to the Dashboard.
             Sized by height, and 40px rather than the 32 that would match
             the pills beside it: the script's hairlines close up below
@@ -128,7 +129,9 @@ export function Nav({ name, version }: { name: string; version: string }) {
               <Link
                 key={link.href}
                 href={link.href}
-                className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
+                // One line always (v0.104.4): "Biz Plan" wrapped onto two in
+                // a narrow window. The padding gives first.
+                className={`rounded-full px-4 py-2 text-sm font-semibold whitespace-nowrap transition max-xl:px-3 ${
                   active ? "bg-black text-cream" : "text-ink-soft hover:bg-black/5 hover:text-ink"
                 }`}
               >
@@ -161,7 +164,7 @@ export function Nav({ name, version }: { name: string; version: string }) {
         </h1>
       )}
 
-      <div className="flex items-center gap-3 max-md:hidden">
+      <div className="flex shrink-0 items-center gap-3 max-md:hidden">
         {/* Every release again, on demand — for staff too, who are told
             about the ones that concern them. */}
         <WhatsNewButton />
@@ -177,43 +180,66 @@ export function Nav({ name, version }: { name: string; version: string }) {
             bare pills reading "incl. VAT / excl. VAT" did not say so. */}
         {admin && (
           <span className="flex items-center gap-1.5">
-            <span className="text-[11px] font-semibold text-ink-soft">Money:</span>
+            {/* Dropped on the narrowest laptops (v0.104.4), where the row is
+                otherwise ~40px too wide; the toggle keeps its hover. */}
+            <span className="text-[11px] font-semibold text-ink-soft max-[1100px]:hidden">Money:</span>
             <VatViewToggle />
           </span>
         )}
-        {/* On every page rather than just the Dashboard — it's how you tell
-            which version you're looking at. */}
-        <span
-          title="App version"
-          className="font-mono text-[11px] text-ink-soft tabular-nums"
-        >
-          {version}
-        </span>
-
-        {/* Avatar and name are one chip: two separate elements read as two
-            controls, and only one of them is a control at all. */}
-        <span className="flex items-center gap-2 rounded-full bg-black/[0.06] py-1 pr-3 pl-1">
-          <span
-            aria-hidden
-            className="flex h-7 w-7 items-center justify-center rounded-full bg-black text-[11px] font-bold text-cream"
-          >
-            {initials(name)}
-          </span>
-          <span className="text-sm font-semibold text-ink">{name}</span>
-        </span>
-
-        <form action={logout}>
-          <button
-            type="submit"
-            aria-label="Sign out"
-            title="Sign out"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-ink-soft transition hover:bg-black hover:text-cream"
-          >
-            <LogOut size={15} />
-          </button>
-        </form>
+        <AccountMenu name={name} version={version} />
       </div>
     </header>
+  );
+}
+
+/**
+ * Who is signed in, as their initials, opening the version and Sign out
+ * (v0.104.4, the owner's pick). The name, the version and the sign-out
+ * button were ~200px of a row the pills could not spare, and none of them
+ * is read or pressed often — the version is answered when asked, and
+ * leaving is a once-a-day act.
+ */
+function AccountMenu({ name, version }: { name: string; version: string }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  usePopoverDismiss(open, box, () => setOpen(false));
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${name} — account`}
+        title={name}
+        className="press flex h-9 w-9 items-center justify-center rounded-full bg-black text-xs font-bold text-cream"
+      >
+        {initials(name)}
+      </button>
+      {open && (
+        <div
+          role="menu"
+          className="motion-drop absolute top-full right-0 z-40 mt-2 w-52 rounded-2xl border border-line bg-card p-2 shadow-xl"
+        >
+          <p className="px-3 pt-2 text-sm font-bold text-ink">{name}</p>
+          {/* On every page — it's how you tell which version you're
+              looking at. */}
+          <p className="px-3 pb-2 font-mono text-[11px] text-ink-soft tabular-nums" title="App version">
+            {version}
+          </p>
+          <form action={logout} className="border-t border-line pt-1">
+            <button
+              type="submit"
+              role="menuitem"
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold text-ink hover:bg-black/5"
+            >
+              <LogOut size={15} aria-hidden />
+              Sign out
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
   );
 }
 
