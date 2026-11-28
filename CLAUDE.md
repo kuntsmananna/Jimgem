@@ -1779,13 +1779,16 @@ Storage.
   50rem the search folds to a round button (`SearchInput`'s
   `collapsible`, which opens and focuses on a press and folds again only
   when left empty — never while a query is on), and past even that the
-  controls wrap under the figures.
-- **The charts fold themselves below 1360px of window** unless somebody
-  opened them on purpose (`charts-open` in the panes cookie,
-  `parseOpenedPanes`). In CSS, not on a width read in the browser: both the
-  rail and the pane are rendered and each hidden at the other's width, and
-  the grid template switches between `--cols` and `--cols-wide`, so the
-  first paint is already right.
+  controls wrap under the figures. **Opening the folded search hides the
+  Category filter** there (v0.104.3, `onOpenChange`), and so does a query
+  being on: the two do not fit side by side at that width.
+- **The flanks fold themselves on a narrower window** unless somebody
+  opened them on purpose (`charts-open` / `periods-open` in the panes
+  cookie, `parseOpenedPanes`): the charts below 1360px, the periods too
+  below 1200px (v0.104.3). In CSS, not on a width read in the browser:
+  each pane and its rail are both rendered and each hidden at the other's
+  width, and the grid template switches between `--cols`, `--cols-mid` and
+  `--cols-wide`, so the first paint is already right.
 - **An expense row has no open button**: the row is what opens it, and it
   takes focus and opens on Enter or Space, the Orders table's rule.
 

@@ -70,6 +70,8 @@ export function ExpensesClient({
   /** Empty means every category — the same default the Orders filters use. */
   const [categoryFilter, setCategoryFilter] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
+  /** The header's search opened from its folded button — see SearchInput. */
+  const [searchOpen, setSearchOpen] = useState(false);
   const needle = query.trim();
   const undoToast = useUndoToast();
   const [collapsed, setCollapsed] = useState<Set<ExpensePane>>(() => new Set(collapsedPanes));
@@ -241,15 +243,17 @@ export function ExpensesClient({
   const periodsFolded = collapsed.has("periods");
   const chartsFolded = collapsed.has("charts");
   /**
-   * Nobody has said either way, so the window decides (v0.104.2): below
-   * `AUTO_FOLD` the charts give their width to the list, whose header and
-   * columns need it more. Done in CSS — both the rail and the pane are
-   * rendered and each hidden at the other's width, and the grid template
-   * switches through two custom properties — so the first paint is already
-   * right, which a width read in the browser could not be.
+   * Where nobody has said either way, the window decides (v0.104.2): below
+   * 1360px the charts give their width to the list, and below 1200px the
+   * periods do too — the list's header and columns need it more. Done in
+   * CSS — each folded pane's rail and the pane itself are both rendered and
+   * each hidden at the other's width, and the grid template switches
+   * through three custom properties — so the first paint is already right,
+   * which a width read in the browser could not be.
    */
   const chartsAuto = !chartsFolded && !opened.has("charts");
-  const periodsTrack = periodsFolded ? RAIL_WIDTH : "200px";
+  const periodsAuto = !periodsFolded && !opened.has("periods");
+  const track = (folded: boolean, open: string) => (folded ? RAIL_WIDTH : open);
   /*
     On a phone this page is the list and nothing else. The two flanks are
     not *rendered* rather than hidden in CSS — a `BarBreakdown`, a
@@ -296,22 +300,28 @@ export function ExpensesClient({
     // the template is computed rather than written as a class, because
     // Tailwind cannot generate one that changes at runtime.
     <div
-      className="grid gap-6 [grid-template-columns:var(--cols)] max-md:block min-[1360px]:[grid-template-columns:var(--cols-wide)]"
+      className="grid gap-6 [grid-template-columns:var(--cols)] max-md:block min-[1200px]:[grid-template-columns:var(--cols-mid)] min-[1360px]:[grid-template-columns:var(--cols-wide)]"
       style={
         mobile
           ? undefined
           : ({
-              "--cols": `${periodsTrack} 2.2fr ${chartsFolded || chartsAuto ? RAIL_WIDTH : "0.85fr"}`,
-              "--cols-wide": `${periodsTrack} 2.2fr ${chartsFolded ? RAIL_WIDTH : "0.85fr"}`,
+              "--cols": `${track(periodsFolded || periodsAuto, "200px")} 2.2fr ${track(chartsFolded || chartsAuto, "0.85fr")}`,
+              "--cols-mid": `${track(periodsFolded, "200px")} 2.2fr ${track(chartsFolded || chartsAuto, "0.85fr")}`,
+              "--cols-wide": `${track(periodsFolded, "200px")} 2.2fr ${track(chartsFolded, "0.85fr")}`,
             } as React.CSSProperties)
       }
     >
       <UndoToast offer={undoToast.offer} onDismiss={undoToast.dismiss} />
+      {!mobile && periodsAuto && (
+        <div className="flex min-[1200px]:hidden">
+          <PaneRail label={period?.label ?? "Periods"} side="left" onExpand={() => setPane("periods", false)} />
+        </div>
+      )}
       {!mobile &&
         (periodsFolded ? (
         <PaneRail label={period?.label ?? "Periods"} side="left" onExpand={() => setPane("periods", false)} />
       ) : (
-        <section className="min-w-0 rounded-card border border-line bg-card p-4">
+        <section className={`min-w-0 rounded-card border border-line bg-card p-4 ${periodsAuto ? "max-[1199px]:hidden" : ""}`}>
           <div className="flex items-center justify-between gap-1 px-2">
             <h2 className="font-display text-base font-bold text-ink">Periods</h2>
             <FoldButton side="left" title="Fold the periods away" onClick={() => setPane("periods", true)} />
@@ -417,7 +427,11 @@ export function ExpensesClient({
               label="Search expenses by business, description or category"
               className="w-44"
               collapsible
+              onOpenChange={setSearchOpen}
             />
+            {/* Where the search had to fold, opening it takes the filter's
+                place: the two would not fit side by side there. */}
+            <span className={searchOpen || needle ? "contents @max-[50rem]:hidden" : "contents"}>
             <FilterDropdown
               label="Category"
               options={categories
@@ -430,6 +444,7 @@ export function ExpensesClient({
               selected={categoryFilter}
               onChange={setCategoryFilter}
             />
+            </span>
             <button
               onClick={() => setAdding(true)}
               aria-label="Add expense"

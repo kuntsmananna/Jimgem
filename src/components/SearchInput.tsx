@@ -41,6 +41,7 @@ export function SearchInput({
   size = "sm",
   className = "w-56",
   collapsible = false,
+  onOpenChange,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -59,9 +60,15 @@ export function SearchInput({
    * query, since a search you cannot see is a filter you forget is on.
    */
   collapsible?: boolean;
+  /** Told when a collapsible field opens from its button and folds again. */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const scale = SIZES[size];
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const setOpen = (next: boolean) => {
+    setOpenState(next);
+    onOpenChange?.(next);
+  };
   const field = useRef<HTMLInputElement>(null);
   const folds = collapsible && !open && !value;
   return (
@@ -112,7 +119,7 @@ export function SearchInput({
             onChange("");
           }
         }}
-        onBlur={() => setOpen(false)}
+        onBlur={() => open && setOpen(false)}
       />
       {value && (
         <button
@@ -153,6 +160,7 @@ export function PageSearch({
   label,
   className = "w-56",
   collapsible = false,
+  onOpenChange,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -162,11 +170,12 @@ export function PageSearch({
   className?: string;
   /** The toolbar copy folds to a button in a narrow container — see SearchInput. */
   collapsible?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const props = { value, onChange, placeholder, label };
   return (
     <>
-      <SearchInput {...props} collapsible={collapsible} className={`${className} max-md:hidden`} />
+      <SearchInput {...props} collapsible={collapsible} onOpenChange={onOpenChange} className={`${className} max-md:hidden`} />
       <HeaderSlot>
         <SearchInput {...props} size="md" className="w-full" />
       </HeaderSlot>
