@@ -1754,22 +1754,19 @@ No migration.
   event's customers and takings (following the VAT switch), with a **Stats** button
   (`EventStatsButton`) beside the row's link.
 
-### v0.104 — the database move (temporary)
+### v0.104 — the database in Frankfurt
 
-**Settings → Data → Move the database** (`DbMovePanel`, `/api/admin/db-move`,
-`src/lib/dbMove.ts`) copies this database into a second one connected in
-Vercel — the move to Frankfurt. The database is Vercel-managed, where
-Neon's Import Data Assistant cannot create a project, so the app copies
-itself: a small pg_dump of `public` read from the source's own catalogue
-(never `schema.sql`), driven step by step from the browser — tables and
-functions first, the rows in chunks (`row_to_json` → `json_populate_recordset`,
-so types survive exactly), then constraints, indexes, sequence positions
-and **the triggers last, so the copy does not flood `row_revisions`**, and
-a check of every table's count and md5 on both sides. Switched off unless
-`getMoveDbs` in `db.ts` finds a second connection string (a prefixed
-`*_DATABASE_URL_UNPOOLED`, or `MOVE_DATABASE_URL`) on another host.
-Verified end to end on a real Postgres. **Remove the tool once the move is
-done.**
+The database moved from Neon's `us-east-1` to **`eu-central-1`
+(Frankfurt)**, and the functions with it: **`vercel.json` pins
+`"regions": ["fra1"]`**, beside the database and a short hop from Israel.
+Keep the two together — a function in one region querying a database in
+another pays an ocean crossing per query, and a page makes several.
+The database is Vercel-managed (Neon's console cannot create projects in
+that org), so v0.104.0 shipped a temporary copy tool (a catalogue-driven
+dump driven from Settings → Data, rows checked by count and md5 on both
+sides); it copied all 38 tables exactly and was removed in v0.104.1. The
+old database stays connected to nothing until it is deleted from Vercel →
+Storage.
 
 ## Data-fetching conventions
 
