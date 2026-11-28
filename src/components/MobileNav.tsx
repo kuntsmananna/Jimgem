@@ -45,12 +45,14 @@ const BAR = [
   { href: "/orders", label: "Orders", icon: ClipboardList },
   { href: "/expenses", label: "Expenses", icon: Receipt },
   { href: "/tasks", label: "Tasks", icon: ListChecks },
+  // A fifth cell (v0.104.6, the owner's call): an event is run from a
+  // phone — the register, the shop, the signs — so it is a standing-up page.
+  { href: "/events", label: "Events", icon: Store },
 ];
 
 const MORE = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/clients", label: "Clients", icon: Users },
-  { href: "/events", label: "Events", icon: Store },
   { href: "/prep", label: "Prep sheet", icon: ChefHat },
   { href: "/biz-plan", label: "Biz Plan", icon: TrendingUp },
   { href: "/settings", label: "Settings", icon: Settings },

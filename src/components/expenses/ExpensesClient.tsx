@@ -354,11 +354,11 @@ export function ExpensesClient({
           and the monthly repeats get a tile of their own only where there
           are any.
         */}
-        <div
-          className={`grid gap-2 md:hidden ${recurring.series > 0 ? "grid-cols-[7fr_4fr_5fr]" : "grid-cols-[7fr_4fr]"}`}
-        >
+        <div className={`grid gap-2 md:hidden ${recurring.series > 0 ? "grid-cols-2" : "grid-cols-1"}`}>
+          {/* No count tile (v0.104.6, the owner's call): how many expenses
+              is not what the page is opened for, and its room is what the
+              two amounts needed. */}
           <FigureTile label="Spent" value={currency(total)} note={vatLabel} />
-          <FigureTile label="Expenses" value={String(entries.length)} />
           {recurring.series > 0 && (
             <FigureTile
               label="Monthly"

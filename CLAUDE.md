@@ -460,7 +460,8 @@ was actually bought sat quiet underneath it. The note is only repeated on
 the second line where the business is what led. **Since v0.82 the page
 takes the Orders page's v0.81 shape**: the figures lead as `FigureTile`s
 (`src/components/FigureTile.tsx`, now shared by both pages) — what the
-period came to, how many expenses, and what repeats monthly where anything
+period came to and what repeats monthly where anything (the count of
+expenses went in v0.104.6, to give the two amounts room)
 does — the period and category chips sit under them, pinned under the
 header while the list scrolls, and a card's subject is 22px in the display
 face with its amount at 18px. The category chip writes short words short
@@ -739,8 +740,8 @@ which matters for the one piece of chrome that is always on screen. `.on-ink` in
 what re-tones them, by flipping the `--segmented-*` pair exactly the way
 `.money-rail` does — so `VatViewToggle`, restated in `currentColor` and
 those two properties, sits on either surface without its call site saying
-which. Four targets: Orders, Expenses, Tasks and **More**, a sheet from the
-bottom edge. **The More sheet lists every page** (v0.80, the owner's
+which. Five targets since v0.104.6: Orders, Expenses, Tasks, **Events** (an event
+is run from a phone) and **More**, a sheet from the bottom edge. **The More sheet lists every page** (v0.80, the owner's
 call), the bar's three included, as two columns of big tiles — a 22px mark
 and a 17px name, the page you are on in the cream fill, an odd last tile
 across the whole row — because the sheet is where a phone goes to *find*
