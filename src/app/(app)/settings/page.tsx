@@ -38,6 +38,8 @@ import { listSnapshots } from "@/lib/backup";
 import { getHistory } from "@/lib/history";
 import { SettingsTabs } from "@/components/settings/SettingsTabs";
 import { MigrationsPanel } from "@/components/settings/MigrationsPanel";
+import { DbMovePanel } from "@/components/settings/DbMovePanel";
+import { getMoveDbs } from "@/lib/db";
 import { getMigrationStatus } from "@/lib/migrations";
 import { requireAdminPage } from "@/lib/guard";
 import { getIngredientData } from "@/lib/ingredients";
@@ -61,6 +63,9 @@ export default async function SettingsPage({
   // connects their own.
   const { userId } = await getSession();
   const calendarConnection = await getCalendarConnection(userId);
+  // The database move (v0.104): only while a second database is connected.
+  const move = getMoveDbs();
+  const moveDbs = move && { sourceHost: move.sourceHost, targetHost: move.targetHost };
   const [flavors, packageTypes, paymentMethods, expenseCategories, staff, presets, orderTypes, prices, stages, displayOptions, deliveryOptions, archived, lastSumitSync, sumitDocuments, sumitUsage, snapshots, history, recurring, migrations, ingredientData] =
     await Promise.all([
       getFlavors(),
@@ -190,6 +195,7 @@ export default async function SettingsPage({
           // and stacked they left a screen of cream beside them.
           content: (
             <div className="motion-stagger columns-2 gap-6 max-md:columns-1 [&>*]:mb-6 [&>*]:break-inside-avoid">
+              {moveDbs && <DbMovePanel sourceHost={moveDbs.sourceHost} targetHost={moveDbs.targetHost} />}
               <ImportPanel />
               <RecurringPanel summary={recurring} />
               <SumitSyncPanel lastSync={lastSumitSync} documentCount={sumitDocumentCount} usage={sumitUsage} />

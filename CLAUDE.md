@@ -1754,6 +1754,23 @@ No migration.
   event's customers and takings (following the VAT switch), with a **Stats** button
   (`EventStatsButton`) beside the row's link.
 
+### v0.104 — the database move (temporary)
+
+**Settings → Data → Move the database** (`DbMovePanel`, `/api/admin/db-move`,
+`src/lib/dbMove.ts`) copies this database into a second one connected in
+Vercel — the move to Frankfurt. The database is Vercel-managed, where
+Neon's Import Data Assistant cannot create a project, so the app copies
+itself: a small pg_dump of `public` read from the source's own catalogue
+(never `schema.sql`), driven step by step from the browser — tables and
+functions first, the rows in chunks (`row_to_json` → `json_populate_recordset`,
+so types survive exactly), then constraints, indexes, sequence positions
+and **the triggers last, so the copy does not flood `row_revisions`**, and
+a check of every table's count and md5 on both sides. Switched off unless
+`getMoveDbs` in `db.ts` finds a second connection string (a prefixed
+`*_DATABASE_URL_UNPOOLED`, or `MOVE_DATABASE_URL`) on another host.
+Verified end to end on a real Postgres. **Remove the tool once the move is
+done.**
+
 ## Data-fetching conventions
 
 - Server Components fetch DB data directly at render time (via

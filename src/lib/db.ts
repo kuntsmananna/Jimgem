@@ -114,3 +114,40 @@ export async function reportMissingTable(table: string, migration: string): Prom
     console.error(`Missing table ${table} — run ${migration} against that database.`);
   }
 }
+
+/**
+ * The two ends of a database move (v0.104, see `dbMove.ts`): the database
+ * the app runs on, and the one it is being copied to. The target is the
+ * one connection string here that is not the app's own — a database
+ * connected in Vercel with a prefix (`EU_DATABASE_URL_UNPOOLED` for prefix
+ * "EU") or `MOVE_DATABASE_URL`. Direct (unpooled) strings where they exist,
+ * since the copy issues DDL. Null while no target is configured, which
+ * keeps the tool switched off. Kept here because this is the one module
+ * that reads connection strings.
+ */
+export function getMoveDbs(): { source: Db; target: Db; sourceHost: string; targetHost: string } | null {
+  const env = process.env;
+  const own = new Set(["DATABASE_URL", "DATABASE_URL_UNPOOLED"]);
+  const keys = Object.keys(env).filter((k) => !own.has(k) && env[k]?.startsWith("postgres"));
+  const targetKey =
+    (env.MOVE_DATABASE_URL ? "MOVE_DATABASE_URL" : undefined) ??
+    keys.find((k) => k.endsWith("DATABASE_URL_UNPOOLED")) ??
+    keys.find((k) => k.endsWith("DATABASE_URL"));
+  const sourceUrl = env.DATABASE_URL_UNPOOLED ?? env.DATABASE_URL;
+  const targetUrl = targetKey ? env[targetKey] : undefined;
+  if (!sourceUrl || !targetUrl) return null;
+  const host = (url: string) => {
+    try {
+      return new URL(url).hostname.replace("-pooler", "");
+    } catch {
+      return "";
+    }
+  };
+  if (!host(targetUrl) || host(targetUrl) === host(sourceUrl)) return null;
+  const wrap = (fn: NeonQueryFunction<false, false>): Db => ({
+    async query<T>(text: string, params: unknown[] = []) {
+      return { rows: (await fn.query(text, params)) as T[] };
+    },
+  });
+  return { source: wrap(neon(sourceUrl)), target: wrap(neon(targetUrl)), sourceHost: host(sourceUrl), targetHost: host(targetUrl) };
+}
