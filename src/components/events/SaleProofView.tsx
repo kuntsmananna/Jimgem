@@ -2,7 +2,7 @@
 
 import { useState, type CSSProperties } from "react";
 import { ArrowLeft, ArrowRight, CircleCheck } from "lucide-react";
-import { HandOverButton, LiveClock } from "@/components/events/ProofClient";
+import { HandOverStatus, LiveClock } from "@/components/events/ProofClient";
 import { JellyTray } from "@/components/events/JellyTray";
 import { FollowUs } from "@/app/pay/FollowUs";
 import { payCopy, type PayLang } from "@/app/pay/copy";
@@ -94,10 +94,10 @@ export function SaleProofView({
           ))}
         </ul>
 
-        <HandOverButton
+        <HandOverStatus
           token={token}
           handedAt={proof.handedAt}
-          label={t.handed}
+          waitingLabel={t.handed}
           note={t.handedNote}
           doneLabel={t.handedDone("{time}")}
           onHanded={() => setTimeout(() => setView("thanks"), 1200)}

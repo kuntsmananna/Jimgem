@@ -1,21 +1,17 @@
 import { NextResponse } from "next/server";
-import { handOver } from "@/lib/eventSales";
+import { getHandedAt } from "@/lib/eventSales";
 
 export const runtime = "nodejs";
 
 /**
- * "Handed over", tapped by staff on a customer's proof screen (v0.102).
- * Public, as the screen is: it is the customer's phone being tapped, and
- * the only thing it can do is stamp a paid sale as collected, once.
+ * Has this paid sale been handed over? Polled by the customer's proof
+ * screen (v0.104.11), which moves on to the thank-you once the seller
+ * marks it on the register. Read-only and public, as the screen is — the
+ * hand-over itself is the seller's, behind the session gate.
  */
-export async function POST(_request: Request, ctx: RouteContext<"/pay/[token]/handed">) {
+export async function GET(_request: Request, ctx: RouteContext<"/pay/[token]/handed">) {
   const { token } = await ctx.params;
-  try {
-    const at = await handOver(token);
-    if (!at) return NextResponse.json({ error: "Not a paid purchase." }, { status: 404 });
-    return NextResponse.json({ handedAt: at });
-  } catch (error) {
-    console.error("Hand-over failed:", error);
-    return NextResponse.json({ error: "Couldn't save that." }, { status: 500 });
-  }
+  const state = await getHandedAt(token);
+  if (!state) return NextResponse.json({ error: "Not a paid purchase." }, { status: 404 });
+  return NextResponse.json(state, { headers: { "Cache-Control": "no-store" } });
 }

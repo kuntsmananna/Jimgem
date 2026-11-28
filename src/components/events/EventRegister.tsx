@@ -4,7 +4,9 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
-import { Check, Minus } from "lucide-react";
+import { Check, ChevronRight, Minus, ScanLine } from "lucide-react";
+import { Sheet } from "@/components/Sheet";
+import { saleMark } from "@/components/events/SaleProofView";
 import { JellyHop } from "@/components/JellyLoader";
 import { notify } from "@/components/Notices";
 import { sendWrite } from "@/components/saveError";
@@ -38,6 +40,8 @@ export function EventRegister({ event, tally, presets }: { event: SaleEvent; tal
   const [busy, setBusy] = useState<"card" | "cash" | null>(null);
   const [charging, setCharging] = useState<{ id: number; total: number; payUrl: string } | null>(null);
   const [paid, setPaid] = useState<{ total: number; method: "card" | "cash"; lines: string[]; deal: string } | null>(null);
+  const selfService = useSelfServiceSales(event.payMode === "staff" ? null : event.id);
+  const [listOpen, setListOpen] = useState(false);
 
   const lines = event.products
     .filter((p) => (counts[p.presetId] ?? 0) > 0)
@@ -104,6 +108,28 @@ export function EventRegister({ event, tally, presets }: { event: SaleEvent; tal
         </Link>
         <LangSwitch lang={lang} />
       </div>
+
+      {selfService && (
+        <button
+          type="button"
+          onClick={() => setListOpen(true)}
+          className={`press mt-3 flex w-full items-center gap-2.5 rounded-2xl px-4 py-3 text-start text-sm font-bold ${
+            selfService.waiting > 0 ? "bg-black text-cream" : "border border-line bg-card"
+          }`}
+        >
+          <ScanLine size={17} aria-hidden />
+          <span className="flex-1">{t.selfService}</span>
+          {selfService.waiting > 0 ? (
+            <span className="rounded-full bg-tile-peach px-2.5 py-0.5 text-xs text-ink">{t.toHand(selfService.waiting)}</span>
+          ) : (
+            <span className="text-xs text-ink-soft">{t.allHanded}</span>
+          )}
+          <ChevronRight size={16} className="rtl:rotate-180" aria-hidden />
+        </button>
+      )}
+      {listOpen && selfService && (
+        <SelfServiceSheet t={t} sales={selfService.sales} name={name} onHanded={selfService.markHanded} onClose={() => setListOpen(false)} />
+      )}
 
       <div className="mt-3 flex items-end justify-between gap-3">
         <div className="min-w-0">
@@ -381,6 +407,141 @@ function PaidScreen({
   );
 }
 
+type SelfSale = { id: number; total: number; items: { presetId: number; qty: number }[]; at: string; handedAt: string | null };
+
+/**
+ * The event's paid self-service sales, asked of our database every five
+ * seconds while the register is open (v0.104.11) — the seller's side of
+ * the customer's proof screen. Null for a staff-only event.
+ */
+function useSelfServiceSales(eventId: number | null) {
+  const [sales, setSales] = useState<SelfSale[]>([]);
+  useEffect(() => {
+    if (eventId === null) return;
+    let live = true;
+    const load = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const response = await fetch(`/api/events/${eventId}/self-service`, { cache: "no-store" });
+        if (!response.ok) return;
+        const body = (await response.json()) as { sales: SelfSale[] };
+        if (live) setSales(body.sales);
+      } catch {
+        // A dropped connection at a market is ordinary; the next tick retries.
+      }
+    };
+    load();
+    const timer = setInterval(load, 5000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [eventId]);
+  if (eventId === null) return null;
+  return {
+    sales,
+    waiting: sales.filter((s) => !s.handedAt).length,
+    markHanded: (id: number, handedAt: string) =>
+      setSales((list) => list.map((s) => (s.id === id ? { ...s, handedAt } : s))),
+  };
+}
+
+const clockOf = (iso: string) =>
+  new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem" });
+
+/**
+ * The list itself: each paid self-service sale with the code and colour
+ * the customer's screen shows, what it took and when, waiting ones first.
+ * "Handed over" is pressed here, and only here — the customer's screen
+ * picks it up within seconds.
+ */
+function SelfServiceSheet({
+  t,
+  sales,
+  name,
+  onHanded,
+  onClose,
+}: {
+  t: (typeof COPY)[Lang];
+  sales: SelfSale[];
+  name: (presetId: number) => string;
+  onHanded: (id: number, handedAt: string) => void;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState<number | null>(null);
+  const ordered = [...sales.filter((s) => !s.handedAt), ...sales.filter((s) => s.handedAt)];
+
+  const hand = async (id: number) => {
+    setBusy(id);
+    const { response, error } = await sendWrite("sale", `/api/event-sales/${id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "handed" }),
+    });
+    setBusy(null);
+    if (error || !response) {
+      notify(error ?? "Something went wrong.");
+      return;
+    }
+    const { handedAt } = (await response.json()) as { handedAt: string };
+    onHanded(id, handedAt);
+  };
+
+  return (
+    <Sheet title={t.selfService} onClose={onClose}>
+      {ordered.length === 0 ? (
+        <p className="px-1 py-6 text-center text-sm text-ink-soft">{t.noSelfSales}</p>
+      ) : (
+        <ul className="flex flex-col gap-2 pb-2">
+          {ordered.map((sale) => {
+            const mark = saleMark(sale.id);
+            return (
+              <li
+                key={sale.id}
+                className={`flex items-center gap-3 rounded-2xl border p-3 ${sale.handedAt ? "border-line bg-cream" : "border-ink/20 bg-card"}`}
+              >
+                <span
+                  className="font-display flex h-12 w-14 shrink-0 items-center justify-center rounded-xl text-xl font-extrabold text-white"
+                  style={{ background: mark.color }}
+                  dir="ltr"
+                >
+                  {mark.code}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline gap-2 font-bold">
+                    <span dir="ltr">₪{sale.total.toLocaleString("en-US")}</span>
+                    <span className="text-xs font-semibold text-ink-soft" dir="ltr">
+                      {clockOf(sale.at)}
+                    </span>
+                  </span>
+                  <span className="block truncate text-sm text-ink-soft">
+                    {sale.items.map((i) => `${i.qty} × ${name(i.presetId)}`).join(" · ")}
+                  </span>
+                </span>
+                {sale.handedAt ? (
+                  <span className="flex shrink-0 items-center gap-1 text-xs font-bold text-accent">
+                    <Check size={14} strokeWidth={2.5} aria-hidden />
+                    <span dir="ltr">{clockOf(sale.handedAt)}</span>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => hand(sale.id)}
+                    disabled={busy !== null}
+                    className="press flex h-11 shrink-0 items-center justify-center rounded-full bg-black px-4 text-sm font-bold text-cream disabled:opacity-50"
+                  >
+                    {busy === sale.id ? <JellyHop /> : t.handOver}
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Sheet>
+  );
+}
+
 function LangSwitch({ lang }: { lang: Lang }) {
   return (
     <div role="group" aria-label="Language" className="relative flex rounded-full bg-band p-[3px]">
@@ -455,6 +616,11 @@ const COPY = {
     cancel: "Cancel",
     paid: "Paid",
     next: "Next customer",
+    selfService: "Self-service sales",
+    toHand: (n: number) => `${n} to hand over`,
+    allHanded: "All handed over",
+    noSelfSales: "No self-service sales yet. They appear here as customers pay.",
+    handOver: "Handed over",
   },
   he: {
     sale: "עסקה #",
@@ -475,5 +641,10 @@ const COPY = {
     cancel: "ביטול",
     paid: "שולם",
     next: "ללקוח הבא",
+    selfService: "מכירות בשירות עצמי",
+    toHand: (n: number) => `${n} למסירה`,
+    allHanded: "הכל נמסר",
+    noSelfSales: "עוד אין מכירות בשירות עצמי. הן יופיעו כאן כשלקוחות ישלמו.",
+    handOver: "נמסר",
   },
 } as const;

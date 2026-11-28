@@ -13,8 +13,8 @@ export type PayLang = "he" | "en";
 
 export const PAY_LANG_COOKIE = "gems_pay_lang";
 
-export const INSTAGRAM_URL = "https://www.instagram.com/gems_cocktail_bites";
-export const INSTAGRAM_HANDLE = "@gems_cocktail_bites";
+export const INSTAGRAM_URL = "https://www.instagram.com/gemsjellybites/";
+export const INSTAGRAM_HANDLE = "@gemsjellybites";
 export const SITE_URL = "https://gem-bites.com";
 
 /**
@@ -85,10 +85,10 @@ export function payCopy(lang: PayLang) {
     paidProof: he ? "שולם" : "Paid",
     codeNote: he ? "הקוד והצבע של העסקה · השעה רצה בזמן אמת" : "This sale's code and colour · the clock is live",
     took: (sale: number) => (he ? `מה לקחתי · עסקה ${sale}` : `What I took · sale ${sale}`),
-    handed: he ? "לצוות: לחצו אחרי המסירה" : "Staff: tap once handed over",
+    handed: he ? "הראו את המסך לצוות" : "Show this screen to the staff",
     handedNote: he
-      ? "אחרי הלחיצה המסך מסומן ״נמסר״ ואי אפשר להשתמש בו שוב"
-      : "After the tap this screen reads “handed over” and can't be used again",
+      ? "הצוות מסמן את המסירה אצלו, והמסך הזה יתעדכן לבד"
+      : "The staff mark it handed over on their side — this screen updates by itself",
     handedDone: (time: string) => (he ? `נמסר ב-${time}` : `Handed over at ${time}`),
     thanksBuy: he ? "תודה שקניתם ב-Gems!" : "Thanks for buying Gems!",
     yourTray: he ? "המגש שלכם — נענעו אותו עם האצבע" : "Your tray — wobble it with a finger",

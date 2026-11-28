@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { JellyHop } from "@/components/JellyLoader";
 
@@ -27,45 +27,60 @@ export function LiveClock() {
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
 /**
- * "Staff: tap once handed over." Once tapped the screen says when, so the
- * same proof shown again — or passed to a friend — reads as collected.
+ * Whether the boxes have been handed over, as the customer's proof screen
+ * shows it (v0.104.11). The seller marks it on the register — the button
+ * that used to sit here could be pressed by the customer — so this screen
+ * only says "show this to the staff" and asks our database every few
+ * seconds, moving on once it is marked. A screen shown again reads as
+ * collected, which is what stops it being used twice.
  */
-export function HandOverButton({
+export function HandOverStatus({
   token,
   handedAt,
-  label,
+  waitingLabel,
   note,
   doneLabel,
   onHanded,
 }: {
   token: string;
   handedAt: string | null;
-  label: string;
+  waitingLabel: string;
   note: string;
   /** With `{time}` where the time goes — a function cannot cross from the server. */
   doneLabel: string;
-  /** Called once the tap is saved — the proof then gives way to the thank-you. */
+  /** Called once it is marked — the proof then gives way to the thank-you. */
   onHanded?: () => void;
 }) {
   const [at, setAt] = useState(handedAt);
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // Held in a ref so a parent's inline callback does not restart the poll.
+  const handed = useRef(onHanded);
+  useEffect(() => {
+    handed.current = onHanded;
+  }, [onHanded]);
 
-  const tap = async () => {
-    setBusy(true);
-    setFailed(false);
-    try {
-      const response = await fetch(`/pay/${token}/handed`, { method: "POST" });
-      const body = (await response.json().catch(() => ({}))) as { handedAt?: string };
-      if (!response.ok || !body.handedAt) throw new Error();
-      setAt(body.handedAt);
-      onHanded?.();
-    } catch {
-      setFailed(true);
-    } finally {
-      setBusy(false);
-    }
-  };
+  useEffect(() => {
+    if (at) return;
+    let live = true;
+    const check = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const response = await fetch(`/pay/${token}/handed`, { cache: "no-store" });
+        if (!response.ok) return;
+        const body = (await response.json()) as { handedAt?: string | null };
+        if (live && body.handedAt) {
+          setAt(body.handedAt);
+          handed.current?.();
+        }
+      } catch {
+        // A dropped connection at a market is ordinary; the next tick retries.
+      }
+    };
+    const timer = setInterval(check, 3000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [at, token]);
 
   if (at) {
     return (
@@ -77,15 +92,11 @@ export function HandOverButton({
   }
   return (
     <>
-      <button
-        type="button"
-        onClick={tap}
-        disabled={busy}
-        className="press mt-4 flex h-14 w-full items-center justify-center rounded-full bg-black text-[17px] font-bold text-cream"
-      >
-        {busy ? <JellyHop /> : label}
-      </button>
-      <p className={`mt-2 text-center text-xs leading-relaxed ${failed ? "text-red-700" : "text-ink-soft"}`}>{note}</p>
+      <p className="mt-4 flex h-14 w-full items-center justify-center gap-2.5 rounded-full bg-black text-[17px] font-bold text-cream">
+        <JellyHop size={6} label={waitingLabel} />
+        {waitingLabel}
+      </p>
+      <p className="mt-2 text-center text-xs leading-relaxed text-ink-soft">{note}</p>
     </>
   );
 }

@@ -1702,9 +1702,10 @@ paste, and the proof screen simply reads "not handed over".
   saved (a small link moves on early and back); a staff-rung or handed
   sale opens on the thank-you. The proof: the sale's code and colour (`saleMark`, from its id), a clock
   that ticks (a screenshot does not), what was taken, and for a
-  self-service sale **"Staff: tap once handed over"**, which stamps
-  `event_sales.handed_at` through `/pay/<token>/handed` and reads as handed
-  over from then on. Then **the jelly tray** (`JellyTray`): the flavours
+  self-service sale a hand-over state — stamped on `event_sales.handed_at`
+  by the seller from the register since v0.104.11 (it was a button on this
+  screen, through `/pay/<token>/handed`) — and reads as handed over from
+  then on. Then **the jelly tray** (`JellyTray`): the flavours
   bought (`trayCubes`, at most 36, MIX spread over the others), wobbling
   under a finger through `wobble.ts` and when the phone is shaken —
   behind a "Shake the phone" button where iOS must be asked, on touch
@@ -1806,6 +1807,27 @@ Storage.
   new, Jelly mode, Hide mode and the Money switch stay in the row.
 - **"Money:" is dropped below 1100px**, where the row is otherwise ~40px
   too wide; measured to fit at 1024.
+
+### v0.104.11 — the seller confirms a hand-over, and the Instagram link
+
+- **"Handed over" is pressed on the seller's phone only** (the owner's
+  pick): the button on the customer's proof screen could be pressed by the
+  customer. The register carries a **Self-service sales** strip (events
+  that are not staff-only), black with "N to hand over" while any wait,
+  opening a sheet of the event's paid self-service sales — each with the
+  code and colour the customer's screen shows (`saleMark`), the amount,
+  the time and what was taken, waiting ones first, and **Handed over** on
+  each (`handOverSale`, through `{ action: "handed" }` on
+  `/api/event-sales/<id>`; once only). It polls
+  `/api/events/<id>/self-service` (`getSelfServiceSales`, our database
+  only) every five seconds while the page is visible.
+- **The customer's screen only says "Show this screen to the staff"**
+  (`HandOverStatus` in `ProofClient.tsx`) and polls `GET
+  /pay/<token>/handed` (`getHandedAt`, read-only and public) every three
+  seconds, moving on to the thank-you once the seller has marked it. That
+  route no longer takes a POST.
+- **The Instagram link is `@gemsjellybites`** (`INSTAGRAM_URL` /
+  `INSTAGRAM_HANDLE` in `pay/copy.ts`); the old address led nowhere.
 
 ## Data-fetching conventions
 

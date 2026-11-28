@@ -193,23 +193,83 @@ export async function getSaleProof(linkToken: string): Promise<SaleProof | null>
 }
 
 /**
- * Staff tapped "handed over" on the customer's proof screen. Only a paid
- * sale, and only once — a second tap answers with the first one's time.
+ * Whether a paid sale's goods have been handed over, by its link's token —
+ * what the customer's proof screen polls (v0.104.11). Null when the token
+ * is no paid sale.
  */
-export async function handOver(linkToken: string): Promise<string | null> {
+export async function getHandedAt(linkToken: string): Promise<{ handedAt: string | null } | null> {
+  const { rows } = await getDb().query<{ handed_at: string | null }>(
+    `SELECT to_jsonb(s) ->> 'handed_at' AS handed_at
+       FROM event_sales s JOIN payment_links l ON l.id = s.payment_link_id
+      WHERE l.token = $1 AND s.status = 'paid'`,
+    [linkToken],
+  );
+  if (!rows[0]) return null;
+  return { handedAt: rows[0].handed_at ? new Date(rows[0].handed_at).toISOString() : null };
+}
+
+/** One self-service sale as the seller's list shows it. */
+export interface SelfServiceSale {
+  id: number;
+  total: number;
+  items: { presetId: number; qty: number }[];
+  /** When it was rung up, ISO. */
+  at: string;
+  handedAt: string | null;
+}
+
+/**
+ * The event's paid self-service sales, newest first — the seller's list
+ * on the register (v0.104.11), checked against the customer's proof
+ * screen and marked handed over from there.
+ */
+export async function getSelfServiceSales(eventId: number): Promise<SelfServiceSale[]> {
+  try {
+    const { rows } = await getDb().query<{
+      id: number;
+      total: string;
+      items: { presetId: number; qty: number }[];
+      created_at: string | Date;
+      handed_at: string | null;
+    }>(
+      `SELECT id, total, items, created_at, to_jsonb(s) ->> 'handed_at' AS handed_at
+         FROM event_sales s
+        WHERE event_id = $1 AND status = 'paid' AND seller = $2
+        ORDER BY created_at DESC, id DESC
+        LIMIT 100`,
+      [eventId, SELF_SERVICE],
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      total: Number(r.total),
+      items: (r.items ?? []).map((i) => ({ presetId: i.presetId, qty: i.qty })),
+      at: new Date(r.created_at).toISOString(),
+      handedAt: r.handed_at ? new Date(r.handed_at).toISOString() : null,
+    }));
+  } catch (error) {
+    if (isMissingTable(error, "event_sales")) return [];
+    throw error;
+  }
+}
+
+/**
+ * The seller marked a paid sale handed over, from the register — the one
+ * place that can (v0.104.11; it was a button on the customer's own screen,
+ * which the customer could press). Once only: a second press answers with
+ * the first one's time.
+ */
+export async function handOverSale(saleId: number): Promise<string | null> {
   const { rows } = await getDb().query<{ handed_at: string | Date }>(
     `WITH done AS (
-       UPDATE event_sales s SET handed_at = now()
-         FROM payment_links l
-        WHERE l.id = s.payment_link_id AND l.token = $1 AND s.status = 'paid' AND s.handed_at IS NULL
-        RETURNING s.handed_at
+       UPDATE event_sales SET handed_at = now()
+        WHERE id = $1 AND status = 'paid' AND handed_at IS NULL
+        RETURNING handed_at
      )
      SELECT handed_at FROM done
      UNION ALL
-     SELECT s.handed_at FROM event_sales s JOIN payment_links l ON l.id = s.payment_link_id
-      WHERE l.token = $1 AND s.handed_at IS NOT NULL
+     SELECT handed_at FROM event_sales WHERE id = $1 AND handed_at IS NOT NULL
      LIMIT 1`,
-    [linkToken],
+    [saleId],
   );
   return rows[0] ? new Date(rows[0].handed_at).toISOString() : null;
 }
