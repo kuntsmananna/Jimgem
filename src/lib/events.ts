@@ -97,6 +97,27 @@ export async function getEvents(): Promise<{ available: boolean; events: SaleEve
   }
 }
 
+/**
+ * Events selling today, Israel's date — ready to sell and not deleted
+ * (v0.104.12). What puts the floating Register button on every page, so a
+ * seller who left the register mid-event can get back to it in one tap.
+ * Soonest-starting first; empty before migration 040.
+ */
+export async function getLiveEvents(): Promise<{ id: number; name: string }[]> {
+  try {
+    const { rows } = await getDb().query<{ id: number; name: string }>(
+      `SELECT id, name FROM events
+        WHERE deleted_at IS NULL AND status = 'ready'
+          AND date = (now() AT TIME ZONE 'Asia/Jerusalem')::date
+        ORDER BY starts_at NULLS LAST, id`,
+    );
+    return rows;
+  } catch (error) {
+    if (isMissingTable(error, "events")) return [];
+    throw error;
+  }
+}
+
 export async function getEvent(id: number): Promise<SaleEvent | null> {
   const { rows } = await getDb().query<EventRow>(`${SELECT_EVENT} WHERE e.id = $1 AND e.deleted_at IS NULL`, [id]);
   return rows[0] ? mapEvent(rows[0]) : null;

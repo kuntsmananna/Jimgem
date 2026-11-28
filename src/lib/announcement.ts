@@ -29,7 +29,10 @@ export type AnnouncementArt =
   | "due-soon"
   | "sign-in"
   | "calendar"
-  | "order-times";
+  | "order-times"
+  | "events-setup"
+  | "register"
+  | "self-service";
 
 export type ItemIcon =
   | "amount"
@@ -50,7 +53,13 @@ export type ItemIcon =
   | "clock"
   | "login"
   | "mail"
-  | "sync";
+  | "sync"
+  | "store"
+  | "deal"
+  | "cash"
+  | "qr"
+  | "handover"
+  | "stats";
 
 export interface Announcement {
   id: string;
@@ -74,7 +83,110 @@ export interface Announcement {
   }[];
 }
 
+/**
+ * The event-sales pages, also the Events screens' help (`EventsHelp`): the
+ * same three pages are announced once on arrival and can be opened again
+ * from a "How it works" button wherever they apply. Ids are exported so
+ * those buttons name the pages they open.
+ */
+export const EVENTS_HELP = {
+  setup: "v0.104-events-setup",
+  register: "v0.104-events-register",
+  selfService: "v0.104-events-self-service",
+} as const;
+
 export const ANNOUNCEMENTS: Announcement[] = [
+  /*
+   * v0.100-v0.104 — selling at events, announced together once the whole
+   * of it worked end to end (v0.104.12). Admins only: events, the register
+   * and the money are theirs. Each page says how to work the thing, not
+   * only that it exists, since the same pages are the Events screens' help.
+   */
+  {
+    id: EVENTS_HELP.setup,
+    released: "2026-11-28",
+    audience: ["admin"],
+    art: "events-setup",
+    title: "Sell at markets and pop-ups",
+    lede: "Set an event up once — what's on the table, the prices and the deals — then sell from your phone on the day.",
+    items: [
+      {
+        icon: "store",
+        title: "Set one up",
+        text: "Events → New event. The name, date and hours, the place and who sells — then how customers pay: at the register, by themselves, or both.",
+      },
+      {
+        icon: "basket",
+        title: "What's on the table",
+        text: "Pick your saved presets as the boxes you sell, with this event's price and how many you bring. Stock counts down as you sell.",
+      },
+      {
+        icon: "deal",
+        title: "Deals",
+        text: "A bundle, a percent off, every Nth box free or a special price. The one that saves the customer most applies — never two at once.",
+      },
+      {
+        icon: "bell",
+        title: "Ready to sell",
+        text: "The side column ticks itself off as you fill it in. Press Save — ready to sell, and the register and the shop open.",
+      },
+    ],
+  },
+  {
+    id: EVENTS_HELP.register,
+    released: "2026-11-28",
+    audience: ["admin"],
+    art: "register",
+    title: "The register",
+    lede: "The seller's phone at the stall: tap the boxes, take the money, next customer.",
+    items: [
+      {
+        icon: "store",
+        title: "Open it",
+        text: "On the event's page, On the day → Open the register, or scan its QR with the seller's phone. While an event sells today, a floating Register button is on every page.",
+      },
+      {
+        icon: "cash",
+        title: "Cash",
+        text: "Tap the boxes, then Cash. The sale is recorded there and then.",
+      },
+      {
+        icon: "card",
+        title: "Card",
+        text: "Tap Charge and turn the phone round: the customer scans the QR and pays on their own phone. The register turns green by itself once SUMIT confirms.",
+      },
+      {
+        icon: "stats",
+        title: "How it went",
+        text: "Events → Stats beside an event: customers, takings, the busiest quarter-hours and what sold. Takings count in the Dashboard and the Biz Plan too.",
+      },
+    ],
+  },
+  {
+    id: EVENTS_HELP.selfService,
+    released: "2026-11-28",
+    audience: ["admin"],
+    art: "self-service",
+    title: "Customers pay by themselves",
+    lede: "Put a QR sign on the table. Customers fill a basket and pay on their phone, then show you the proof.",
+    items: [
+      {
+        icon: "print",
+        title: "Print the signs",
+        text: "On the event's page, Print signs — one per box or one for the stall, in Hebrew and English.",
+      },
+      {
+        icon: "qr",
+        title: "The customer pays",
+        text: "They scan, add boxes and pay by card. Their phone then shows a coloured code and a clock that ticks — a screenshot can't fake the clock.",
+      },
+      {
+        icon: "handover",
+        title: "You hand over",
+        text: "On the register, Self-service sales lists every paid one with the same code and colour. Check it matches, give the boxes, press Handed over — their screen moves on by itself.",
+      },
+    ],
+  },
   /*
    * v0.99 — payment links, admins only (the money is theirs). Reuses the
    * paid-by picture: it is the same corner of the order, the payment.

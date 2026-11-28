@@ -18,6 +18,8 @@ import { getSeenAnnouncements } from "@/lib/announcementViews";
 import { unseenFor } from "@/lib/announcement";
 import { WhatsNew } from "@/components/WhatsNew";
 import { Notices } from "@/components/Notices";
+import { getLiveEvents } from "@/lib/events";
+import { LiveRegisterButton } from "@/components/events/LiveRegisterButton";
 import { redirect } from "next/navigation";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
@@ -28,7 +30,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
    * *offer* a type — the order form's pill and the table's Type cell —
    * filter the archived ones out themselves.
    */
-  const [session, role, orderTypes, stages, cookieStore, seenAnnouncements] = await Promise.all([
+  const [session, role, orderTypes, stages, cookieStore, seenAnnouncements, liveEvents] = await Promise.all([
     getSession(),
     // Read from the database rather than from the cookie — see currentRole.
     // Null means no account we can resolve, and everything below it treats
@@ -40,6 +42,9 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     // Beside the role rather than after it: what has been seen does not
     // depend on who is asking, only what is shown does (`unseenFor`).
     getSeenAnnouncements(),
+    // Events selling today, for the floating Register button — one small
+    // query, and only an admin is shown the button.
+    getLiveEvents(),
   ]);
   // Read here, on the server, so the first paint is already in the right
   // convention — see VatViewProvider.
@@ -79,6 +84,9 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         <main className="px-6 py-8 max-md:px-4 max-md:pt-4 max-md:pb-28 print:p-0">{children}</main>
         {/* Once per person per release — see lib/announcement.ts. */}
         {announcements.length > 0 && <WhatsNew announcements={announcements} />}
+        {/* Back to the till while an event is selling today — admins only,
+            as the register is. See LiveRegisterButton. */}
+        {role === "admin" && <LiveRegisterButton events={liveEvents} />}
         {/* "That didn't save", for every page — see Notices.tsx. */}
         <Notices />
       </div>

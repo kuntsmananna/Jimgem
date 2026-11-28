@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { Check, ChevronRight, Minus, ScanLine } from "lucide-react";
 import { Sheet } from "@/components/Sheet";
+import { EventsHelp } from "@/components/events/EventsHelp";
 import { saleMark } from "@/components/events/SaleProofView";
 import { JellyHop } from "@/components/JellyLoader";
 import { notify } from "@/components/Notices";
@@ -106,7 +107,10 @@ export function EventRegister({ event, tally, presets }: { event: SaleEvent; tal
         <Link href={`/events/${event.id}`} className="text-sm font-bold text-accent">
           ← {lang === "he" ? "הגדרות" : "Setup"}
         </Link>
-        <LangSwitch lang={lang} />
+        <span className="flex items-center gap-2">
+          <EventsHelp pages={["register", "selfService"]} label={lang === "he" ? "עזרה" : "Help"} />
+          <LangSwitch lang={lang} />
+        </span>
       </div>
 
       {selfService && (

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { headers } from "next/headers";
+import { EventsHelp } from "@/components/events/EventsHelp";
 import { notFound } from "next/navigation";
 import QRCode from "qrcode";
 import { requireAdminPage } from "@/lib/guard";
@@ -105,7 +106,10 @@ export default async function EventSignsPage({ params }: { params: Promise<{ id:
             {event.status !== "ready" && " The shop opens once the event is saved as ready to sell."}
           </p>
         </div>
-        <PrintButton />
+        <div className="flex items-center gap-2">
+          <EventsHelp pages={["selfService"]} />
+          <PrintButton />
+        </div>
       </div>
 
       {event.payMode === "staff" && (

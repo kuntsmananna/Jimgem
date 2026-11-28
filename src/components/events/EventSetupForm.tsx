@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { EventsHelp } from "@/components/events/EventsHelp";
 import QRCode from "qrcode";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -156,6 +157,7 @@ export function EventSetupForm({
         </Link>
         <h1 className="font-display flex-1 text-3xl font-extrabold">{eventId === null ? "New event" : "Edit event"}</h1>
         {updatedAt && <LastEdited at={updatedAt} by={updatedBy} />}
+        <EventsHelp />
         {eventId !== null && (
           <Tip label="Delete this event — it can be restored from the change log">
             <button
@@ -699,6 +701,9 @@ function OnTheDay({
           >
             Open the register
           </Link>
+          <div className="mt-2 flex justify-center">
+            <EventsHelp pages={["register", "selfService"]} label="How the day works" tone="dark" />
+          </div>
           {/* Self-service (v0.102): the signs to print, and the shop they
               open. Only once the event has a shop address (migration 042). */}
           {selfService && shopToken && (

@@ -1829,6 +1829,26 @@ Storage.
 - **The Instagram link is `@gemsjellybites`** (`INSTAGRAM_URL` /
   `INSTAGRAM_HANDLE` in `pay/copy.ts`); the old address led nowhere.
 
+### v0.105 — event sales announced, help where it applies, a way back to the till
+
+- **Three What's new pages for selling at events** (admins), released
+  2026-11-28: setting one up, the register, and self-service — each says
+  how to work the thing, because **the same pages are the Events screens'
+  help**. Their ids are `EVENTS_HELP` in `announcement.ts`; art keys
+  `events-setup`, `register`, `self-service`; item marks `store`, `deal`,
+  `cash`, `qr`, `handover`, `stats`.
+- **`EventsHelp`** (`components/events/EventsHelp.tsx`) opens those pages
+  as "How it works" (`WhatsNew`'s new `title`, with `replay`): all three on
+  the Events list and the setup screen, "How the day works" (register +
+  self-service) on the On the day card, Help on the register, and the
+  self-service page on the signs.
+- **A floating Register button while an event sells today**
+  (`LiveRegisterButton`, from the app layout through `getLiveEvents`:
+  ready, not deleted, dated today in Israel). Admins only, as the register
+  is; not drawn on the register itself; bottom-left on a phone (the list
+  pages' Add is bottom-right), bottom-right on a laptop. With several
+  events today it leads to `/events`.
+
 ## Data-fetching conventions
 
 - Server Components fetch DB data directly at render time (via

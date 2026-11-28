@@ -31,6 +31,14 @@ import {
   Mail,
   RefreshCw,
   MapPin,
+  Store,
+  Tag,
+  Coins,
+  QrCode,
+  PackageCheck,
+  ChartColumn,
+  ScanLine,
+  Check,
 } from "lucide-react";
 import { cubeColors } from "@/components/JellyLoader";
 import { Modal, useModalScroller } from "@/components/Modal";
@@ -63,6 +71,12 @@ const ITEM_ICON: Record<ItemIcon, LucideIcon> = {
   login: LogIn,
   mail: Mail,
   sync: RefreshCw,
+  store: Store,
+  deal: Tag,
+  cash: Coins,
+  qr: QrCode,
+  handover: PackageCheck,
+  stats: ChartColumn,
 };
 
 /**
@@ -95,9 +109,12 @@ const ITEM_ICON: Record<ItemIcon, LucideIcon> = {
 export function WhatsNew({
   announcements,
   replay = false,
+  title = "What's new",
   onClose,
 }: {
   announcements: Announcement[];
+  /** "What's new" on arrival; the Events help opens the same pages as "How it works". */
+  title?: string;
   /**
    * Opened on purpose from the nav's button (`WhatsNewButton`) to read the
    * releases again, rather than on arrival: nothing is recorded on close,
@@ -129,7 +146,7 @@ export function WhatsNew({
     // Short, because a popup's title shares its header with the close
     // button and is cut off past ~14 characters on a phone — each page's
     // own heading says which release it is.
-    <Modal title="What's new" icon={<Sparkles size={16} />} onClose={dismiss}>
+    <Modal title={title} icon={<Sparkles size={16} />} onClose={dismiss}>
       <Pages announcements={announcements} onDone={dismiss} />
     </Modal>
   );
@@ -276,6 +293,9 @@ const ART: Record<AnnouncementArt, () => React.JSX.Element> = {
   "sign-in": SignInIllustration,
   calendar: CalendarIllustration,
   "order-times": OrderTimesIllustration,
+  "events-setup": EventsSetupIllustration,
+  register: RegisterIllustration,
+  "self-service": SelfServiceIllustration,
 };
 
 /** One release: its picture, its heading, what it changed. */
@@ -827,6 +847,113 @@ function SignInIllustration() {
           <p className="text-[9px] font-semibold text-ink-soft">Username or email</p>
           <p className="mt-0.5 rounded-md border border-accent bg-white px-2 py-1 text-[11px] text-ink">you@gmail.com</p>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** v0.104: an event's setup — the boxes on the table, a deal, and "ready to sell". */
+function EventsSetupIllustration() {
+  const boxes = [
+    { name: "Mix · 9", price: "₪45", color: SERIES_COLORS.berry },
+    { name: "Midori · 9", price: "₪45", color: SERIES_COLORS.midori },
+  ];
+  return (
+    <div aria-hidden className="relative h-48 overflow-hidden rounded-2xl bg-band">
+      <Cube color={SERIES_COLORS.jasmine} className="top-3 right-4 size-6 rotate-[14deg]" />
+      <Cube color={SERIES_COLORS.berry} className="bottom-3 left-3 size-5 rotate-[-10deg]" />
+      <div className="absolute inset-x-6 top-4 flex flex-col gap-2 rounded-xl bg-card p-3 shadow-md max-md:inset-x-4">
+        <p className="flex items-center justify-between">
+          <span className="font-display text-sm font-extrabold text-ink">Friday market</span>
+          <span className="flex items-center gap-1 text-[10px] font-semibold text-ink-soft">
+            <CalendarDays size={11} />
+            Fri 4/12 · 10:00
+          </span>
+        </p>
+        {boxes.map((b) => (
+          <p key={b.name} className="flex items-center gap-2 rounded-lg bg-cream px-2 py-1.5 text-[11px]">
+            <span className="jelly-cube size-4" style={cubeColors(b.color)} />
+            <span className="flex-1 font-bold text-ink">{b.name}</span>
+            <span className="text-ink-soft">brought 40</span>
+            <span className="font-display font-extrabold text-ink">{b.price}</span>
+          </p>
+        ))}
+        <p className="flex items-center gap-2">
+          <span className="flex items-center gap-1 rounded-full bg-tile-peach px-2 py-0.5 text-[10px] font-bold text-ink">
+            <Tag size={10} />3 for ₪120
+          </span>
+          <span className="flex-1" />
+          <span className="rounded-full bg-black px-2.5 py-1 text-[10px] font-bold text-cream">Save — ready to sell</span>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** v0.104: the register on a phone — two tiles, the black bar, Cash and Charge. */
+function RegisterIllustration() {
+  return (
+    <div aria-hidden className="relative h-48 overflow-hidden rounded-2xl bg-band">
+      <Cube color={SERIES_COLORS.midori} className="top-4 left-5 size-5 rotate-[-12deg]" />
+      <Cube color={SERIES_COLORS.jasmine} className="right-5 bottom-4 size-6 rotate-[16deg]" />
+      <div className="absolute top-3 bottom-0 left-1/2 flex w-44 -translate-x-1/2 flex-col gap-1.5 rounded-t-[22px] border-4 border-b-0 border-black bg-cream p-2">
+        <div className="grid grid-cols-2 gap-1.5">
+          {[SERIES_COLORS.berry, SERIES_COLORS.midori].map((color, i) => (
+            <span key={i} className={`relative flex h-14 flex-col justify-between rounded-lg border-2 bg-card p-1.5 ${i === 0 ? "border-black" : "border-line"}`}>
+              <Cubes colors={[color, color, color]} />
+              <span className="text-[8px] font-bold text-ink">₪45</span>
+              {i === 0 && (
+                <span className="absolute top-1 right-1 flex size-4 items-center justify-center rounded-full bg-black text-[8px] font-bold text-cream">2</span>
+              )}
+            </span>
+          ))}
+        </div>
+        <div className="mt-auto rounded-xl bg-black p-2 text-cream">
+          <p className="flex justify-between text-[9px] font-bold">
+            <span>To pay</span>
+            <span className="font-display text-sm font-extrabold">₪90</span>
+          </p>
+          <p className="mt-1.5 grid grid-cols-[1fr_2fr] gap-1 text-[8px] font-bold">
+            <span className="rounded-full border border-cream/40 py-1 text-center">Cash</span>
+            <span className="rounded-full bg-cream py-1 text-center text-black">Charge ₪90</span>
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** v0.104: the customer's proof beside the seller's list — the same code and colour. */
+function SelfServiceIllustration() {
+  return (
+    <div aria-hidden className="relative h-48 overflow-hidden rounded-2xl bg-band">
+      <Cube color={SERIES_COLORS.berry} className="top-3 right-4 size-5 rotate-[14deg]" />
+      <div className="absolute top-4 left-6 w-32 overflow-hidden rounded-xl bg-card shadow-md max-md:left-4">
+        <div className="px-2 py-2 text-center text-white" style={{ background: "#8e6bbf" }}>
+          <p className="text-[9px] font-bold">Paid ₪45</p>
+          <p className="mt-1 flex items-center justify-center gap-1.5 font-display text-base leading-none font-extrabold">
+            <span className="rounded-md bg-white px-1.5 py-0.5" style={{ color: "#8e6bbf" }}>K7</span>
+            <span className="tabular-nums">14:32:05</span>
+          </p>
+        </div>
+        <p className="px-2 py-1.5 text-[9px] font-bold text-ink">1 × Mix · 9</p>
+        <p className="mx-2 mb-2 rounded-full bg-black py-1 text-center text-[8px] font-bold text-cream">Show this screen to the staff</p>
+      </div>
+      <div className="absolute right-6 bottom-4 w-44 rounded-xl bg-card p-2 shadow-md max-md:right-4 max-md:w-40">
+        <p className="flex items-center gap-1 text-[9px] font-bold text-ink">
+          <ScanLine size={10} />
+          Self-service sales
+        </p>
+        <p className="mt-1.5 flex items-center gap-1.5 rounded-lg border border-ink/20 p-1">
+          <span className="flex h-6 w-7 items-center justify-center rounded-md font-display text-[10px] font-extrabold text-white" style={{ background: "#8e6bbf" }}>K7</span>
+          <span className="flex-1 text-[9px] font-bold text-ink">₪45</span>
+          <span className="rounded-full bg-black px-1.5 py-0.5 text-[8px] font-bold text-cream">Handed over</span>
+        </p>
+        <p className="mt-1 flex items-center gap-1.5 rounded-lg bg-cream p-1">
+          <span className="flex h-6 w-7 items-center justify-center rounded-md font-display text-[10px] font-extrabold text-white" style={{ background: "#2f8f83" }}>D3</span>
+          <span className="flex-1 text-[9px] font-bold text-ink">₪90</span>
+          <Check size={10} className="text-accent" />
+        </p>
       </div>
     </div>
   );

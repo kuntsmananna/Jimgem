@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
+import { EventsHelp } from "@/components/events/EventsHelp";
 import { requireAdminPage } from "@/lib/guard";
 import { getEvents } from "@/lib/events";
 import { getContentPresets } from "@/lib/settings";
@@ -46,12 +47,15 @@ export default async function EventsPage() {
             the day.
           </p>
         </div>
-        <Link
-          href="/events/new"
-          className="press flex h-11 items-center gap-2 rounded-full bg-black px-5 font-bold text-cream"
-        >
-          <Plus size={16} strokeWidth={2.6} aria-hidden /> New event
-        </Link>
+        <div className="flex items-center gap-2">
+          <EventsHelp />
+          <Link
+            href="/events/new"
+            className="press flex h-11 items-center gap-2 rounded-full bg-black px-5 font-bold text-cream"
+          >
+            <Plus size={16} strokeWidth={2.6} aria-hidden /> New event
+          </Link>
+        </div>
       </div>
 
       {!available && <MigrationNeeded script="scripts/migrate-040-events.sql" />}
