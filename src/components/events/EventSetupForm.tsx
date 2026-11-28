@@ -155,9 +155,18 @@ export function EventSetupForm({
         <Link href="/events" className="text-sm font-bold text-accent">
           ← Events
         </Link>
-        <h1 className="font-display flex-1 text-3xl font-extrabold">{eventId === null ? "New event" : "Edit event"}</h1>
-        {updatedAt && <LastEdited at={updatedAt} by={updatedBy} />}
-        <EventsHelp />
+        {/* One line on a phone (v0.105.1): the title no longer wraps, the
+            last-edited caption is a laptop's, and the two saves share the
+            next line between them. */}
+        <h1 className="font-display flex-1 text-3xl font-extrabold whitespace-nowrap max-md:text-2xl">
+          {eventId === null ? "New event" : "Edit event"}
+        </h1>
+        {updatedAt && (
+          <span className="max-md:hidden">
+            <LastEdited at={updatedAt} by={updatedBy} />
+          </span>
+        )}
+        <EventsHelp compact />
         {eventId !== null && (
           <Tip label="Delete this event — it can be restored from the change log">
             <button
@@ -170,26 +179,28 @@ export function EventSetupForm({
             </button>
           </Tip>
         )}
-        <Tip label="Save without marking it ready — you can come back to it">
+        <span className="flex items-center gap-3 max-md:grid max-md:w-full max-md:grid-cols-[2fr_3fr] max-md:gap-2">
+        <Tip label="Save without marking it ready — you can come back to it" className="max-md:contents">
           <button
             type="button"
             onClick={() => save("draft")}
             disabled={busy}
-            className="press h-10 rounded-full border border-line bg-card px-4 text-sm font-bold"
+            className="press h-10 rounded-full border border-line bg-card px-4 text-sm font-bold max-md:h-11 max-md:w-full"
           >
             Save draft
           </button>
         </Tip>
-        <Tip label="Save and mark it ready — the register can open it on the day">
+        <Tip label="Save and mark it ready — the register can open it on the day" className="max-md:contents">
           <button
             type="button"
             onClick={() => save("ready")}
             disabled={busy}
-            className="press flex h-10 items-center gap-2 rounded-full bg-black px-5 text-sm font-extrabold text-cream"
+            className="press flex h-10 items-center justify-center gap-2 rounded-full bg-black px-5 text-sm font-extrabold whitespace-nowrap text-cream max-md:h-11 max-md:w-full max-md:px-3"
           >
             {busy ? <JellyHop /> : "Save — ready to sell"}
           </button>
         </Tip>
+        </span>
       </div>
       {error && <p className="text-sm font-semibold text-red-700">{error}</p>}
       {dirty && !error && <p className="text-xs font-semibold text-ink-soft">Unsaved changes</p>}

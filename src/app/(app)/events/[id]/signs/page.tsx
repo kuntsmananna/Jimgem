@@ -107,7 +107,7 @@ export default async function EventSignsPage({ params }: { params: Promise<{ id:
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <EventsHelp pages={["selfService"]} />
+          <EventsHelp pages={["selfService"]} compact />
           <PrintButton />
         </div>
       </div>

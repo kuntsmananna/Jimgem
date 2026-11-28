@@ -48,7 +48,7 @@ export default async function EventsPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <EventsHelp />
+          <EventsHelp compact />
           <Link
             href="/events/new"
             className="press flex h-11 items-center gap-2 rounded-full bg-black px-5 font-bold text-cream"

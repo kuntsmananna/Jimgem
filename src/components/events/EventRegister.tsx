@@ -108,7 +108,7 @@ export function EventRegister({ event, tally, presets }: { event: SaleEvent; tal
           ← {lang === "he" ? "הגדרות" : "Setup"}
         </Link>
         <span className="flex items-center gap-2">
-          <EventsHelp pages={["register", "selfService"]} label={lang === "he" ? "עזרה" : "Help"} />
+          <EventsHelp pages={["register", "selfService"]} label={lang === "he" ? "עזרה" : "How it works"} compact />
           <LangSwitch lang={lang} />
         </span>
       </div>

@@ -20,7 +20,11 @@ export function LiveRegisterButton({ events }: { events: { id: number; name: str
   if (events.length === 0) return null;
   const only = events.length === 1 ? events[0] : null;
   const href = only ? `/events/${only.id}/register` : "/events";
+  // Not on the register, nor on a live event's own pages — the On the day
+  // card already leads to the register there, and the button sat over the
+  // setup form's last fields.
   if (path.startsWith("/events/") && path.endsWith("/register")) return null;
+  if (events.some((event) => path === `/events/${event.id}` || path.startsWith(`/events/${event.id}/`))) return null;
   return (
     <Link
       href={href}

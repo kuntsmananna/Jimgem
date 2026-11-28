@@ -1841,11 +1841,17 @@ Storage.
   as "How it works" (`WhatsNew`'s new `title`, with `replay`): all three on
   the Events list and the setup screen, "How the day works" (register +
   self-service) on the On the day card, Help on the register, and the
-  self-service page on the signs.
+  self-service page on the signs. **A round help mark, not a labelled
+  button** (v0.105.1, `compact`), everywhere but the black On the day card.
+- **The setup screen's header holds one line on a phone** (v0.105.1): the
+  title does not wrap, the last-edited caption is laptop-only, and the two
+  saves share the next line (`2fr 3fr`).
 - **A floating Register button while an event sells today**
   (`LiveRegisterButton`, from the app layout through `getLiveEvents`:
   ready, not deleted, dated today in Israel). Admins only, as the register
-  is; not drawn on the register itself; bottom-left on a phone (the list
+  is; not drawn on the register, nor on a live event's own pages (its On
+  the day card already leads there, and the button covered the form);
+  bottom-left on a phone (the list
   pages' Add is bottom-right), bottom-right on a laptop. With several
   events today it leads to `/events`.
 
