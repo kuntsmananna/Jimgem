@@ -251,6 +251,9 @@ const PAGES = [
   { href: "/expenses", label: "Expenses", icon: Receipt },
   { href: "/tasks", label: "Tasks", icon: ListChecks },
   { href: "/clients", label: "Clients", icon: Users },
+  // Was missing here (v0.104.5) — only `MORE`, which lights the bar's More
+  // cell, listed it — so a phone had no way into Events at all.
+  { href: "/events", label: "Events", icon: Store },
   { href: "/prep", label: "Prep sheet", icon: ChefHat },
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/biz-plan", label: "Biz Plan", icon: TrendingUp },
