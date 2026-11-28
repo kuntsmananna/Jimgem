@@ -362,10 +362,13 @@ async function markPaid(row: LinkRow, payment: SumitPayment): Promise<void> {
     total = order ? orderTotal(order) : 0;
   }
   const paid = Number.isFinite(payment.Amount) && payment.Amount > 0 ? payment.Amount : Number(row.amount);
+  // `$3::bigint` (v0.104.8): beside the literal 0 in NULLIF, Postgres typed
+  // the parameter as integer, and SUMIT's document numbers are past 2^31 —
+  // the first real payment was refused with "out of range for type integer".
   await getDb().query(
     `WITH link AS (
        UPDATE payment_links
-          SET status = 'paid', sumit_payment_id = $2, sumit_document_id = NULLIF($3, 0),
+          SET status = 'paid', sumit_payment_id = $2, sumit_document_id = NULLIF($3::bigint, 0),
               paid_amount = $4, paid_at = now(), updated_at = now(), updated_by = $6
         WHERE id = $1 AND status <> 'paid'
         RETURNING order_id, paid_amount
