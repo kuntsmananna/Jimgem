@@ -1868,6 +1868,23 @@ Settings → Team.
   pages' Add is bottom-right), bottom-right on a laptop. With several
   events today it leads to `/events`.
 
+### v0.105.3 — the payment check, on demand and less strict
+
+- **The nightly check has a fallback** (`looseMatch` in `paymentLinks.ts`,
+  tested): SUMIT may list a payment without our token in
+  `ExternalIdentifier`, and the strict test alone would then never confirm
+  a customer who did not come back to the thank-you page. It matches only
+  when nothing is ambiguous — a valid, token-less payment of exactly the
+  link's amount, from a day before the link on, recorded by no other link
+  (`sumit_payment_id`), the only such payment, for the only open link of
+  that amount. Found after a test card sale stayed open overnight; whether
+  it had been cancelled could not be told afterwards (Hobby keeps an
+  hour of logs).
+- **Check card payments** on the On the day card (`CheckPaymentsButton`,
+  `POST /api/payment-links/reconcile`, admin) runs the same check now —
+  one metered call when anything is open, none otherwise — and says what
+  it found, "nothing waiting" included.
+
 ## Data-fetching conventions
 
 - Server Components fetch DB data directly at render time (via

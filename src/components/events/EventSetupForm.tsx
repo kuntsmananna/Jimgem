@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { EventsHelp } from "@/components/events/EventsHelp";
+import { CheckPaymentsButton } from "@/components/events/CheckPaymentsButton";
 import QRCode from "qrcode";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -715,6 +716,7 @@ function OnTheDay({
           <div className="mt-2 flex justify-center">
             <EventsHelp pages={["beforeDay", "register", "selfService", "handOver"]} label="How the day works" tone="dark" />
           </div>
+          <CheckPaymentsButton />
           {/* Self-service (v0.102): the signs to print, and the shop they
               open. Only once the event has a shop address (migration 042). */}
           {selfService && shopToken && (

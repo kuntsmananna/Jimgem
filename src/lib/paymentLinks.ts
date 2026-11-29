@@ -489,17 +489,52 @@ export async function reconcileOpenLinks(): Promise<{ open: number; paid: number
   if (rows.length === 0) return { open: 0, paid: 0 };
   try {
     const payments = await listValidPayments(dayBefore(new Date(rows[0].created_at)), new Date());
+    // Payments another link already recorded, so the fallback below can
+    // never hand one payment to two links.
+    const ids = payments.map((p) => p.ID);
+    const { rows: taken } = ids.length
+      ? await getDb().query<{ id: string }>(
+          `SELECT sumit_payment_id::text AS id FROM payment_links WHERE sumit_payment_id = ANY($1::bigint[])`,
+          [ids],
+        )
+      : { rows: [] };
+    const claimed = new Set(taken.map((t) => Number(t.id)));
     let paid = 0;
     for (const row of rows) {
-      const payment = payments.find((p) => paymentMatches(p, row));
+      const payment = payments.find((p) => paymentMatches(p, row)) ?? looseMatch(payments, row, rows, claimed);
       if (!payment) continue;
       await markPaid(row, payment);
+      claimed.add(payment.ID);
       paid += 1;
     }
     return { open: rows.length, paid };
   } finally {
     await flushSumitCalls();
   }
+}
+
+/**
+ * The list's fallback (v0.105.3), for a payment SUMIT lists without our
+ * token in ExternalIdentifier ("when available", its schema says) — the
+ * strict test alone would then never confirm a customer who did not come
+ * back. Only where nothing is ambiguous: a valid payment of exactly this
+ * link's amount, made from a day before the link, carrying no token at
+ * all, recorded by no other link, and the only such payment for the only
+ * open link of that amount. Anything less is left for the return page or
+ * a person.
+ */
+export function looseMatch(payments: SumitPayment[], row: LinkRow, open: LinkRow[], claimed: Set<number>): SumitPayment | undefined {
+  const amount = Number(row.amount);
+  const since = new Date(row.created_at).getTime() - 24 * 3600 * 1000;
+  const candidates = payments.filter((p) => {
+    if (!p.ValidPayment || p.ExternalIdentifier || claimed.has(p.ID)) return false;
+    if (Math.abs(p.Amount - amount) >= 0.01) return false;
+    const made = p.Date ? new Date(p.Date).getTime() : NaN;
+    return Number.isFinite(made) && made >= since;
+  });
+  if (candidates.length !== 1) return undefined;
+  const rivals = open.filter((other) => Math.abs(Number(other.amount) - amount) < 0.01);
+  return rivals.length === 1 ? candidates[0] : undefined;
 }
 
 /** A day's slack either side, since SUMIT's dates are its own clock's. */
