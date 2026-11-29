@@ -1883,7 +1883,10 @@ Settings → Team.
 - **Check card payments** on the On the day card (`CheckPaymentsButton`,
   `POST /api/payment-links/reconcile`, admin) runs the same check now —
   one metered call when anything is open, none otherwise — and says what
-  it found, "nothing waiting" included.
+  it found, "nothing waiting" included — and since v0.105.4 how many valid
+  payments SUMIT listed and how many carried a link token
+  (`ReconcileResult.listed` / `withToken`), the fact that says whether the
+  strict match can work at all.
 
 ## Data-fetching conventions
 

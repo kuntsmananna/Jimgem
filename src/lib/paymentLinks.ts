@@ -473,7 +473,20 @@ export async function checkPaymentLink(id: number): Promise<PaymentLinkStatus | 
  * been paid, checked against one list of SUMIT's payments. Costs nothing
  * on a night with no open links, one call otherwise.
  */
-export async function reconcileOpenLinks(): Promise<{ open: number; paid: number }> {
+/**
+ * What the check found. `listed` and `withToken` (v0.105.4) are SUMIT's
+ * valid payments in the window and how many carry a link token in
+ * ExternalIdentifier — the one fact that says whether the strict match can
+ * ever confirm a customer who did not come back.
+ */
+export interface ReconcileResult {
+  open: number;
+  paid: number;
+  listed?: number;
+  withToken?: number;
+}
+
+export async function reconcileOpenLinks(): Promise<ReconcileResult> {
   let rows: LinkRow[];
   try {
     ({ rows } = await getDb().query<LinkRow>(
@@ -507,7 +520,12 @@ export async function reconcileOpenLinks(): Promise<{ open: number; paid: number
       claimed.add(payment.ID);
       paid += 1;
     }
-    return { open: rows.length, paid };
+    return {
+      open: rows.length,
+      paid,
+      listed: payments.length,
+      withToken: payments.filter((p) => Boolean(p.ExternalIdentifier)).length,
+    };
   } finally {
     await flushSumitCalls();
   }

@@ -23,14 +23,21 @@ export function CheckPaymentsButton() {
       setResult(error ?? "The check failed.");
       return;
     }
-    const { open, paid } = (await response.json()) as { open: number; paid: number };
-    setResult(
+    const { open, paid, listed, withToken } = (await response.json()) as {
+      open: number;
+      paid: number;
+      listed?: number;
+      withToken?: number;
+    };
+    const head =
       open === 0
         ? "No card payments are waiting — nothing to check."
         : paid > 0
           ? `Found ${paid} paid of ${open} waiting — recorded now.`
-          : `${open} still waiting, none paid yet.`,
-    );
+          : `${open} still waiting, none paid yet.`;
+    // What SUMIT listed, so whether it names our links can be read off.
+    const tail = listed === undefined ? "" : ` SUMIT listed ${listed} payments, ${withToken ?? 0} carrying our link code.`;
+    setResult(head + tail);
   };
 
   return (
