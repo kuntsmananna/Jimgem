@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
     });
     if ("error" in built) return NextResponse.json({ error: built.error }, { status: 422 });
     const order = await createOrder(built.input, "אתר");
-    return NextResponse.json({ id: order.id, unmapped: built.unmapped }, { status: 201 });
+    return NextResponse.json({ id: order.key, unmapped: built.unmapped }, { status: 201 });
   } catch (error) {
     console.error("Failed to take a website order:", error);
     return NextResponse.json({ error: "Failed to create order." }, { status: 500 });
