@@ -3207,6 +3207,7 @@ app read until a Biz Plan month was actually looked at. `withSign` in
 | `GOOGLE_OAUTH_CLIENT_SECRET` | Its secret; read only by `googleOAuth.ts` | no |
 | `SUMIT_COMPANY_ID` | SUMIT company identifier | no (syncs and payment links) |
 | `SUMIT_API_KEY` | SUMIT API key secret | no (syncs and payment links) |
+| `ORDER_INTAKE_SECRET` | 16+ char shared secret the website sends as `Authorization: Bearer` to `/api/orders/intake`; unset = intake refuses | no |
 | `CRON_SECRET` | Shared secret the nightly backup checks — Vercel sends it as `Authorization: Bearer` on scheduled runs | yes, or the backup refuses to run |
 
 ## Shipping
