@@ -79,6 +79,7 @@ export const MIGRATIONS: MigrationEntry[] = [
   { id: "040", title: "Events", script: "scripts/migrate-040-events.sql", markers: [{ table: "event_deals" }] },
   { id: "041", title: "Event sales", script: "scripts/migrate-041-event-sales.sql", markers: [{ table: "event_sales" }] },
   { id: "042", title: "Event shop", script: "scripts/migrate-042-event-shop.sql", markers: [{ column: ["event_sales", "handed_at"] }] },
+  { id: "043", title: "Expenses from SUMIT", script: "scripts/migrate-043-sumit-expenses.sql", markers: [{ index: "expenses_sumit_document_idx" }] },
 ];
 
 export type MigrationState = "applied" | "missing" | "data-only";

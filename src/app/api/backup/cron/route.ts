@@ -3,6 +3,7 @@ import { captureSnapshot } from "@/lib/backup";
 import { rollForwardRecurring } from "@/lib/recurringExpenses";
 import { appUrlFor, syncCalendars } from "@/lib/calendarSync";
 import { reconcileOpenLinks } from "@/lib/paymentLinks";
+import { syncSumitDocuments } from "@/lib/sumitSync";
 
 // Reading every table and writing the document back is more work than a
 // page render, and it runs while nobody is watching.
@@ -68,10 +69,31 @@ export async function GET(request: NextRequest) {
     payments = { error: error instanceof Error ? error.message : "Payment check failed." };
   }
 
+  // The backup comes before anything that spends SUMIT calls or could run
+  // long, so a slow SUMIT never costs the night's snapshot.
+  let snapshot: unknown;
+  let snapshotError: string | null = null;
   try {
-    return NextResponse.json({ recurring, calendars, payments, snapshot: await captureSnapshot("nightly") });
+    snapshot = await captureSnapshot("nightly");
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Snapshot failed.";
-    return NextResponse.json({ recurring, calendars, payments, error: message }, { status: 500 });
+    snapshotError = error instanceof Error ? error.message : "Snapshot failed.";
   }
+
+  // SUMIT's documents into our mirror and, from there, supplier documents
+  // into the Expenses ledger (v0.106). Only when SUMIT is set up and the
+  // import has been switched on, since a sync spends metered calls. Reported,
+  // never thrown, for the reason the others are.
+  let sumit: unknown = "skipped";
+  if (process.env.SUMIT_COMPANY_ID && process.env.SUMIT_API_KEY && process.env.SUMIT_EXPENSE_IMPORT_FROM) {
+    try {
+      sumit = await syncSumitDocuments();
+    } catch (error) {
+      sumit = { error: error instanceof Error ? error.message : "SUMIT sync failed." };
+    }
+  }
+
+  if (snapshotError) {
+    return NextResponse.json({ recurring, calendars, payments, sumit, error: snapshotError }, { status: 500 });
+  }
+  return NextResponse.json({ recurring, calendars, payments, sumit, snapshot });
 }

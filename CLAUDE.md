@@ -1888,6 +1888,30 @@ Settings → Team.
   (`ReconcileResult.listed` / `withToken`), the fact that says whether the
   strict match can work at all.
 
+### v0.106 — expenses from SUMIT
+
+**Run `scripts/migrate-043-sumit-expenses.sql` before switching it on**
+(`expenses.sumit_document_id` and a unique index). Nothing else changes
+until `SUMIT_EXPENSE_IMPORT_FROM` is set, so shipping the code is safe.
+
+- **`importSumitExpenses`** (`sumitExpenses.ts`) books every mirrored
+  `expense`-bucket document dated on or after that day as an ordinary,
+  editable expense: the gross amount, the supplier as `business`, a note
+  naming the document (`SUMIT ExpenseInvoice 4412 · חשבונית ספק …`), category
+  **"SUMIT"** (made on first use — SUMIT carries no category of ours), VAT
+  exempt before 2026-06-23 and included at the current rate after. It reads
+  `sumit_documents`, so it costs no SUMIT call. Drafts and credit documents
+  are skipped; the credits are counted in the result.
+- **The date is opt-in on purpose**: expenses already typed in or brought
+  from the Sheet would otherwise be booked twice, and a doubled cost still
+  adds up. Set it to the day from which SUMIT is the only record.
+- **One expense per document, even after deletion** (unique index over
+  deleted rows too): deleting an imported expense means "not this one".
+- **The nightly cron now syncs SUMIT** (after the backup, so a slow SUMIT
+  cannot cost the snapshot) when the credentials and the import date are
+  set. A 30-day window is a few metered calls a night. It is also run by
+  the Sync button in Settings → Data, whose result carries `expenses`.
+
 ## Data-fetching conventions
 
 - Server Components fetch DB data directly at render time (via
@@ -3208,6 +3232,7 @@ app read until a Biz Plan month was actually looked at. `withSign` in
 | `SUMIT_COMPANY_ID` | SUMIT company identifier | no (syncs and payment links) |
 | `SUMIT_API_KEY` | SUMIT API key secret | no (syncs and payment links) |
 | `ORDER_INTAKE_SECRET` | 16+ char shared secret the website sends as `Authorization: Bearer` to `/api/orders/intake`; unset = intake refuses | no |
+| `SUMIT_EXPENSE_IMPORT_FROM` | `YYYY-MM-DD`: book SUMIT supplier documents dated on or after it as expenses, in the nightly run and the Settings sync. Unset = nothing is imported | no |
 | `CRON_SECRET` | Shared secret the nightly backup checks — Vercel sends it as `Authorization: Bearer` on scheduled runs | yes, or the backup refuses to run |
 
 ## Shipping
