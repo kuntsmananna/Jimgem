@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { createOrder } from "@/lib/orders";
 import { findOrCreateClientByName } from "@/lib/clients";
+import { scheduleCalendarSync } from "@/lib/calendarSync";
 import { badRequest, readJson } from "@/lib/requestBody";
 import { buildOrderInput, parseSiteOrder, siteMarker, type SiteLookups } from "@/lib/siteIntake";
 
@@ -47,7 +48,7 @@ export async function POST(request: NextRequest) {
         ]);
     if (dup2.rows.length) return NextResponse.json({ id: dup2.rows[0].id, duplicate: true });
 
-    const [types, presets, methods, vat, orderType] = await Promise.all([
+    const [types, presets, methods, vat, orderType, stage] = await Promise.all([
       db.query<{ id: number; units_per_package: number }>(
         `SELECT id, units_per_package FROM package_types WHERE archived_at IS NULL ORDER BY id`,
       ),
@@ -59,6 +60,9 @@ export async function POST(request: NextRequest) {
       db.query<{ id: number; name: string }>(`SELECT id, name FROM payment_methods WHERE archived_at IS NULL`),
       db.query<{ amount: string }>(`SELECT amount FROM prices WHERE key = 'vat_rate'`),
       db.query<{ name: string }>(`SELECT name FROM order_types WHERE archived_at IS NULL AND name = $1`, ["אתר"]),
+      db.query<{ key: string }>(
+        `SELECT key FROM production_stages WHERE archived_at IS NULL AND lower(label) = 'paid' ORDER BY position LIMIT 1`,
+      ),
     ]);
 
     const lk: SiteLookups = {
@@ -79,9 +83,12 @@ export async function POST(request: NextRequest) {
       vatRate: Number(vat.rows[0]?.amount ?? 18),
       // Falls back to a plain label if the owner has not added the type.
       orderType: orderType.rows[0]?.name ?? "אתר",
+      stageKey: stage.rows[0]?.key,
     });
     if ("error" in built) return NextResponse.json({ error: built.error }, { status: 422 });
     const order = await createOrder(built.input, "אתר");
+    // Put it in every connected calendar now rather than at the nightly net.
+    scheduleCalendarSync(request.nextUrl.origin);
     return NextResponse.json({ id: order.key, unmapped: built.unmapped }, { status: 201 });
   } catch (error) {
     console.error("Failed to take a website order:", error);

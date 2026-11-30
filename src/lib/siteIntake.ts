@@ -125,7 +125,7 @@ export function unitsFromShares(shares: { flavorId: number; share: number }[], u
 export function buildOrderInput(
   o: SiteOrder,
   lk: SiteLookups,
-  opts: { vatRate: number; orderType: string },
+  opts: { vatRate: number; orderType: string; stageKey?: string },
 ): { input: OrderInput; unmapped: string[] } | { error: string } {
   const unmapped: string[] = [];
   const packageLines: OrderInput["packageLines"] = [];
@@ -192,7 +192,9 @@ export function buildOrderInput(
       deposit: o.total,
       paymentStatus: "paid",
       paymentMethodId: lk.cardMethodId,
-      productionStatus: "queue",
+      // A website order is paid when it arrives, so it starts on the owner's
+      // "Paid" stage when there is one, else the default queue.
+      productionStatus: opts.stageKey ?? "queue",
       notes,
     },
   };
