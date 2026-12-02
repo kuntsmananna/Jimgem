@@ -5,7 +5,7 @@ const base = {
   orderId: "GEMS-AB12", paymentId: "777", first: "דנה", last: "כהן", phone: "0521234567",
   email: "d@x.co", delivery: "משלוח", pickup: "", street: "רפידים 8", city: "תל אביב",
   date: "2026-12-10", notes: "", coupon: "", total: 240, shipping: 60,
-  items: [{ id: "mix-12", name: "12 GEMS Mix Box", qty: 1, price: 180 }],
+  items: [{ id: "mix-12", flavor: "", name: "12 GEMS Mix Box", qty: 1, price: 180 }],
 };
 const lk = {
   packageTypeByUnits: new Map([[12, 3]]),
@@ -36,11 +36,29 @@ describe("site intake", () => {
     expect(r.input.notes).toContain("GEMS-AB12");
   });
   it("flags unknown products instead of dropping them", () => {
-    const parsed = parseSiteOrder({ ...base, items: [{ id: "tray-mirror", name: "מגש מראה", qty: 1, price: 60 }] });
+    const parsed = parseSiteOrder({ ...base, items: [{ id: "tray-mirror", flavor: "", name: "מגש מראה", qty: 1, price: 60 }] });
     if (typeof parsed === "string") throw new Error(parsed);
     const r = buildOrderInput(parsed, lk, { vatRate: 18, orderType: "אתר" });
     if ("error" in r) throw new Error(r.error);
     expect(r.unmapped).toHaveLength(1);
     expect(r.input.notes).toContain("לבדיקה");
+  });
+  it("fills a single-flavour box from the flavour's own preset", () => {
+    const parsed = parseSiteOrder({ ...base, items: [{ id: "single-9", flavor: "jasmine", name: "9 GEMS מארז טעם אחד – ג׳סמין", qty: 2, price: 120 }], total: 300 });
+    if (typeof parsed === "string") throw new Error(parsed);
+    const lk9 = { packageTypeByUnits: new Map([[9, 4]]), presets: new Map([["9 jasmine", [{ flavorId: 7, share: 100 }]]]), cardMethodId: 5, clientId: 9 };
+    const r = buildOrderInput(parsed, lk9, { vatRate: 18, orderType: "אתר" });
+    if ("error" in r) throw new Error(r.error);
+    expect(r.input.packageLines[0].flavors).toEqual([{ flavorId: "7", units: 18 }]);
+    expect(r.unmapped).toHaveLength(0);
+  });
+  it("flags a flavour that has no preset yet", () => {
+    const parsed = parseSiteOrder({ ...base, items: [{ id: "single-9", flavor: "arak", name: "9 GEMS מארז טעם אחד – ערק לימונים", qty: 1, price: 120 }], total: 180 });
+    if (typeof parsed === "string") throw new Error(parsed);
+    const lk9 = { packageTypeByUnits: new Map([[9, 4]]), presets: new Map(), cardMethodId: 5, clientId: 9 };
+    const r = buildOrderInput(parsed, lk9, { vatRate: 18, orderType: "אתר" });
+    if ("error" in r) throw new Error(r.error);
+    expect(r.unmapped).toHaveLength(1);
+    expect(r.input.notes).toContain("ערק לימונים");
   });
 });
