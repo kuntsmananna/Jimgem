@@ -1,13 +1,17 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
+import { getContentPresets, getPackageTypes, getPaymentMethods, getPrices, getProductionStages } from "@/lib/settings";
 import { createOrder } from "@/lib/orders";
 import { findOrCreateClientByName } from "@/lib/clients";
 import { scheduleCalendarSync } from "@/lib/calendarSync";
 import { badRequest, readJson } from "@/lib/requestBody";
-import { buildOrderInput, parseSiteOrder, siteMarker, type SiteLookups } from "@/lib/siteIntake";
+import { buildOrderInput, customerName, parseSiteOrder, siteMarker, type SiteLookups } from "@/lib/siteIntake";
 
 export const runtime = "nodejs";
+
+/** The order type and the "created by" name of an order from the website. */
+const SITE_ORDER_TYPE = "אתר";
 
 /**
  * A paid order from the public website lands here (server to server, from
@@ -33,60 +37,37 @@ export async function POST(request: NextRequest) {
   if (typeof site === "string") return badRequest(site);
 
   try {
-    const db = getDb();
-    const marker = siteMarker(site.orderId);
-    const dup = await db.query<{ id: number }>(
-      `SELECT id FROM orders WHERE position($1 in coalesce(notes, '')) > 0 LIMIT 1`,
-      [marker + " "],
-    );
-    // The marker is followed by " |" or the end of the notes, so match both.
-    const dup2 = dup.rows.length
-      ? dup
-      : await db.query<{ id: number }>(`SELECT id FROM orders WHERE notes = $1 OR notes LIKE $2 LIMIT 1`, [
-          marker,
-          marker + " |%",
-        ]);
-    if (dup2.rows.length) return NextResponse.json({ id: dup2.rows[0].id, duplicate: true });
-
-    const [types, presets, methods, vat, orderType, stage] = await Promise.all([
-      db.query<{ id: number; units_per_package: number }>(
-        `SELECT id, units_per_package FROM package_types WHERE archived_at IS NULL ORDER BY id`,
-      ),
-      db.query<{ name: string; flavor_id: number; share: string }>(
-        `SELECT p.name, f.flavor_id, f.share FROM content_presets p
-           JOIN content_preset_flavors f ON f.preset_id = p.id
-          WHERE p.archived_at IS NULL ORDER BY p.id, f.position`,
-      ),
-      db.query<{ id: number; name: string }>(`SELECT id, name FROM payment_methods WHERE archived_at IS NULL`),
-      db.query<{ amount: string }>(`SELECT amount FROM prices WHERE key = 'vat_rate'`),
-      db.query<{ name: string }>(`SELECT name FROM order_types WHERE archived_at IS NULL AND name = $1`, ["אתר"]),
-      db.query<{ key: string }>(
-        `SELECT key FROM production_stages WHERE archived_at IS NULL AND lower(label) = 'paid' ORDER BY position LIMIT 1`,
-      ),
+    // The duplicate check and the lookups are independent, so they go out together: a real duplicate
+    // is a rare retry, and the lookups it wastes cost almost nothing. The marker is followed by a
+    // space or by the end of the notes, which the appended space covers.
+    const [dup, types, presets, methods, prices, stages] = await Promise.all([
+      getDb().query<{ id: number }>(`SELECT id FROM orders WHERE position($1 in coalesce(notes, '') || ' ') > 0 LIMIT 1`, [
+        siteMarker(site.orderId) + " ",
+      ]),
+      getPackageTypes(),
+      getContentPresets(),
+      getPaymentMethods(),
+      getPrices(),
+      getProductionStages(),
     ]);
+    if (dup.rows.length) return NextResponse.json({ id: dup.rows[0].id, duplicate: true });
 
+    const client = await findOrCreateClientByName(customerName(site), site.phone);
     const lk: SiteLookups = {
-      packageTypeByUnits: new Map(),
-      presets: new Map(),
-      cardMethodId: methods.rows.find((m) => /אשראי|כרטיס|credit|card/i.test(m.name))?.id ?? null,
-      clientId: null,
+      // Smallest first, so the first type with a given unit count wins.
+      packageTypeByUnits: new Map([...types].reverse().map((t) => [t.unitsPerPackage, t.id])),
+      presets: new Map(presets.map((p) => [p.name.toLowerCase(), p.flavors])),
+      cardMethodId: methods.find((m) => /אשראי|כרטיס|credit|card/i.test(m.name))?.id ?? null,
+      clientId: client.id,
     };
-    for (const t of types.rows) if (!lk.packageTypeByUnits.has(t.units_per_package)) lk.packageTypeByUnits.set(t.units_per_package, t.id);
-    for (const r of presets.rows) {
-      const key = r.name.toLowerCase();
-      lk.presets.set(key, [...(lk.presets.get(key) ?? []), { flavorId: r.flavor_id, share: Number(r.share) }]);
-    }
-    const client = await findOrCreateClientByName(`${site.first} ${site.last}`.trim(), site.phone);
-    lk.clientId = client.id;
 
     const built = buildOrderInput(site, lk, {
-      vatRate: Number(vat.rows[0]?.amount ?? 18),
-      // Falls back to a plain label if the owner has not added the type.
-      orderType: orderType.rows[0]?.name ?? "אתר",
-      stageKey: stage.rows[0]?.key,
+      vatRate: prices.vat_rate,
+      orderType: SITE_ORDER_TYPE,
+      stageKey: stages.find((st) => st.label.toLowerCase() === "paid")?.key,
     });
     if ("error" in built) return NextResponse.json({ error: built.error }, { status: 422 });
-    const order = await createOrder(built.input, "אתר");
+    const order = await createOrder(built.input, SITE_ORDER_TYPE);
     // Put it in every connected calendar now rather than at the nightly net.
     scheduleCalendarSync(request.nextUrl.origin);
     return NextResponse.json({ id: order.key, unmapped: built.unmapped }, { status: 201 });

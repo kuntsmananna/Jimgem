@@ -165,12 +165,8 @@ export async function syncSumitDocuments(options: { windowDays?: number } = {}):
   }
 
   await upsertDocuments(rows);
-  await flushSumitCalls();
-  // Our own copy only, so no SUMIT call; a failure here must not lose the sync.
-  const expenses = await importSumitExpenses().catch((error) => ({
-    enabled: true, imported: 0, creditsSkipped: 0, from: null,
-    error: error instanceof Error ? error.message : "Expense import failed.",
-  }));
+  // Both only touch our own database, so they run together; the import reports its own failures.
+  const [, expenses] = await Promise.all([flushSumitCalls(), importSumitExpenses()]);
 
   return {
     documents: rows.length,

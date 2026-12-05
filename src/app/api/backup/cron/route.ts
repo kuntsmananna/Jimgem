@@ -11,9 +11,10 @@ export const maxDuration = 60;
 
 /**
  * The nightly housekeeping, called by the schedule in `vercel.json`: the
- * database snapshot, and the rows every recurring expense owes the month.
+ * rows every recurring expense owes the month, the calendars' net, open
+ * payment links, the database snapshot and the SUMIT mirror.
  *
- * Two jobs on one schedule rather than two schedules, because they want
+ * Several jobs on one schedule rather than several schedules, because they want
  * the same thing — to run once a night, unattended, behind the same secret
  * — and a second cron entry is a second thing that can be forgotten when
  * the first is changed. The roll-forward runs **first and independently**:
@@ -43,57 +44,38 @@ export async function GET(request: NextRequest) {
   // Reported rather than thrown: a month of rent that failed to appear is
   // worth seeing in the cron's own log, and it is not a reason to skip the
   // backup that runs after it.
-  let recurring: unknown;
-  try {
-    recurring = await rollForwardRecurring();
-  } catch (error) {
-    recurring = { error: error instanceof Error ? error.message : "Roll-forward failed." };
-  }
+  const recurring = await attempt(rollForwardRecurring, "Roll-forward failed.");
 
   // The calendars' net (v0.97): every save already syncs, but a save whose
   // sync was cut short, or Google being down for a minute, is caught up
-  // here. Reported, never thrown, for the reason the roll-forward is.
-  let calendars: unknown;
-  try {
-    calendars = await syncCalendars({ appUrl: appUrlFor(request.nextUrl.origin) });
-  } catch (error) {
-    calendars = { error: error instanceof Error ? error.message : "Calendar sync failed." };
-  }
+  // here.
+  const calendars = await attempt(() => syncCalendars({ appUrl: appUrlFor(request.nextUrl.origin) }), "Calendar sync failed.");
 
   // Payment links whose customer paid and never came back to say so
   // (v0.99): one SUMIT call when any link is open, none otherwise.
-  let payments: unknown;
-  try {
-    payments = await reconcileOpenLinks();
-  } catch (error) {
-    payments = { error: error instanceof Error ? error.message : "Payment check failed." };
-  }
+  const payments = await attempt(reconcileOpenLinks, "Payment check failed.");
 
   // The backup comes before anything that spends SUMIT calls or could run
   // long, so a slow SUMIT never costs the night's snapshot.
-  let snapshot: unknown;
-  let snapshotError: string | null = null;
-  try {
-    snapshot = await captureSnapshot("nightly");
-  } catch (error) {
-    snapshotError = error instanceof Error ? error.message : "Snapshot failed.";
-  }
+  const snapshot = await attempt(() => captureSnapshot("nightly"), "Snapshot failed.");
 
   // SUMIT's documents into our mirror and, from there, supplier documents
-  // into the Expenses ledger (v0.106). Only when SUMIT is set up and the
-  // import has been switched on, since a sync spends metered calls. Reported,
-  // never thrown, for the reason the others are.
-  let sumit: unknown = "skipped";
-  if (process.env.SUMIT_COMPANY_ID && process.env.SUMIT_API_KEY && process.env.SUMIT_EXPENSE_IMPORT_FROM) {
-    try {
-      sumit = await syncSumitDocuments();
-    } catch (error) {
-      sumit = { error: error instanceof Error ? error.message : "SUMIT sync failed." };
-    }
-  }
+  // into the Expenses ledger (v0.106). A sync spends metered calls, so it runs
+  // only once the expense import has been switched on, not merely configured.
+  const sumit =
+    process.env.SUMIT_COMPANY_ID && process.env.SUMIT_API_KEY && process.env.SUMIT_EXPENSE_IMPORT_FROM
+      ? await attempt(syncSumitDocuments, "SUMIT sync failed.")
+      : "skipped";
 
-  if (snapshotError) {
-    return NextResponse.json({ recurring, calendars, payments, sumit, error: snapshotError }, { status: 500 });
+  const body = { recurring, calendars, payments, sumit, snapshot };
+  return NextResponse.json(body, { status: "error" in snapshot ? 500 : 200 });
+}
+
+/** One nightly job: a failure is reported in its own slot, so it cannot skip the jobs after it. */
+async function attempt<T extends object>(job: () => Promise<T>, failed: string): Promise<T | { error: string }> {
+  try {
+    return await job();
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : failed };
   }
-  return NextResponse.json({ recurring, calendars, payments, sumit, snapshot });
 }

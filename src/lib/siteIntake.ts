@@ -9,6 +9,7 @@
  * is the only thing to change.
  */
 import type { OrderInput } from "@/lib/orderTypes";
+import { isIsoDate } from "@/lib/validate";
 
 export interface SiteItem {
   id: string;
@@ -75,11 +76,16 @@ function own<T>(table: Record<string, T>, key: string): T | undefined {
   return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
 }
 
-export const SITE_NOTE_PREFIX = "הזמנה מהאתר";
+const SITE_NOTE_PREFIX = "הזמנה מהאתר";
 
 /** The marker written into notes; also what a repeat delivery is matched on. */
 export function siteMarker(orderId: string): string {
   return `${SITE_NOTE_PREFIX} ${orderId}`;
+}
+
+/** The customer as one name, for the order and for the client record. */
+export function customerName(o: Pick<SiteOrder, "first" | "last">): string {
+  return `${o.first} ${o.last}`.trim();
 }
 
 export function parseSiteOrder(body: unknown): SiteOrder | string {
@@ -87,7 +93,7 @@ export function parseSiteOrder(body: unknown): SiteOrder | string {
   const str = (k: string) => (typeof b[k] === "string" ? (b[k] as string).trim() : "");
   const orderId = str("orderId");
   if (!/^[A-Za-z0-9-]{3,40}$/.test(orderId)) return "orderId is missing or malformed.";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(str("date"))) return "date must be YYYY-MM-DD.";
+  if (!isIsoDate(str("date"))) return "date must be a real YYYY-MM-DD date.";
   const delivery = str("delivery");
   if (delivery !== "משלוח" && delivery !== "איסוף") return "delivery must be משלוח or איסוף.";
   if (!Array.isArray(b.items) || b.items.length === 0 || b.items.length > 50) return "items are missing.";
@@ -134,7 +140,7 @@ export interface SiteLookups {
   clientId: number | null;
 }
 
-/** Splits `units` over shares, whole cubes, remainder to the largest shares. */
+/** Splits `units` over shares, whole cubes, remainder dealt one cube at a time from the first share. */
 export function unitsFromShares(shares: { flavorId: number; share: number }[], units: number) {
   const sum = shares.reduce((s, x) => s + x.share, 0) || 1;
   const out = shares.map((x) => ({ flavorId: String(x.flavorId), units: Math.floor((units * x.share) / sum) }));
@@ -161,7 +167,7 @@ export function buildOrderInput(
     // A box sold in flavours is filled from the flavour's own preset. No flavour, an unknown one, or one
     // without a recipe yet is booked as an empty line and flagged for a person.
     const flavored = own(SITE_FLAVOR_PRESETS, it.id);
-    const presetName = flavored ? (it.flavor ? (own(flavored, it.flavor) ?? null) : null) : map.preset;
+    const presetName = flavored ? (own(flavored, it.flavor) ?? null) : map.preset;
     const shares = presetName ? lk.presets.get(presetName.toLowerCase()) : undefined;
     if (presetName && !shares) unmapped.push(`${it.qty} × ${it.name} (no recipe "${presetName}")`);
     else if (flavored && !presetName) unmapped.push(`${it.qty} × ${it.name} (${it.flavor ? "no recipe for this flavour" : "no flavour given"})`);
@@ -192,7 +198,7 @@ export function buildOrderInput(
     unmapped,
     input: {
       date: o.date,
-      customer: `${o.first} ${o.last}`.trim(),
+      customer: customerName(o),
       clientId: lk.clientId,
       customerType: opts.orderType,
       location: where,

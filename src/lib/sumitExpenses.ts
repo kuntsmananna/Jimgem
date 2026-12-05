@@ -1,5 +1,7 @@
 import { getDb, isMissingColumn } from "./db";
 import { VAT_REGISTERED_FROM } from "./orderTypes";
+import { createExpenseCategory, getExpenseCategories, getPrices } from "./settings";
+import { isIsoDate } from "./validate";
 
 /**
  * SUMIT supplier documents → the Expenses ledger.
@@ -59,29 +61,39 @@ export function expenseFromDocument(doc: SumitExpenseCandidate, vatRate: number)
 }
 
 export interface SumitExpenseImport {
-  enabled: boolean;
   imported: number;
   /** Credit documents, which are not imported. */
   creditsSkipped: number;
+  /** The opt-in date, or null while the import is switched off. */
   from: string | null;
   error?: string;
 }
 
+interface DocumentRow {
+  document_id: string;
+  document_number: string | null;
+  type: string;
+  date: string;
+  customer_name: string | null;
+  external_reference: string | null;
+  value: string | null;
+}
+
+/** The "SUMIT" category: a live one if there is one, else an archived one, else a new one. */
+async function sumitCategoryId(): Promise<number> {
+  const all = (await getExpenseCategories(true)).filter((c) => c.name === SUMIT_CATEGORY);
+  return (all.find((c) => !c.archivedAt) ?? all[0] ?? (await createExpenseCategory(SUMIT_CATEGORY))).id;
+}
+
+const BATCH = 200;
+
+/** Never throws: a problem comes back as `error`, so a sync is not lost to it. */
 export async function importSumitExpenses(): Promise<SumitExpenseImport> {
   const from = process.env.SUMIT_EXPENSE_IMPORT_FROM?.trim() ?? "";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) return { enabled: false, imported: 0, creditsSkipped: 0, from: null };
+  if (!isIsoDate(from)) return { imported: 0, creditsSkipped: 0, from: null };
 
-  const db = getDb();
   try {
-    const { rows } = await db.query<{
-      document_id: string;
-      document_number: string | null;
-      type: string;
-      date: string;
-      customer_name: string | null;
-      external_reference: string | null;
-      value: string | null;
-    }>(
+    const { rows } = await getDb().query<DocumentRow>(
       `SELECT d.document_id, d.document_number, d.type, d.date::text AS date, d.customer_name,
               d.external_reference, d.value
          FROM sumit_documents d
@@ -91,30 +103,14 @@ export async function importSumitExpenses(): Promise<SumitExpenseImport> {
         ORDER BY d.date, d.document_id`,
       [from],
     );
-    const credits = rows.filter((r) => r.type.startsWith("Credit")).length;
     const todo = rows.filter((r) => !r.type.startsWith("Credit"));
-    if (todo.length === 0) return { enabled: true, imported: 0, creditsSkipped: credits, from };
+    const creditsSkipped = rows.length - todo.length;
+    if (todo.length === 0) return { imported: 0, creditsSkipped, from };
 
-    const vat = await db.query<{ amount: string }>("SELECT amount FROM prices WHERE key = 'vat_rate'");
-    const vatRate = Number(vat.rows[0]?.amount ?? 18);
-
-    let category = (
-      await db.query<{ id: number }>(
-        "SELECT id FROM expense_categories WHERE name = $1 ORDER BY (archived_at IS NULL) DESC, id LIMIT 1",
-        [SUMIT_CATEGORY],
-      )
-    ).rows[0]?.id;
-    if (category === undefined) {
-      category = (
-        await db.query<{ id: number }>("INSERT INTO expense_categories (name) VALUES ($1) RETURNING id", [
-          SUMIT_CATEGORY,
-        ])
-      ).rows[0].id;
-    }
-
-    let imported = 0;
-    for (const row of todo) {
-      const e = expenseFromDocument(
+    const [{ vat_rate: vatRate }, category] = await Promise.all([getPrices(), sumitCategoryId()]);
+    const expenses = todo.map((row) => ({
+      doc: row.document_id,
+      ...expenseFromDocument(
         {
           documentId: Number(row.document_id),
           documentNumber: row.document_number ? Number(row.document_number) : null,
@@ -125,22 +121,39 @@ export async function importSumitExpenses(): Promise<SumitExpenseImport> {
           value: Math.abs(Number(row.value)),
         },
         vatRate,
-      );
-      const result = await db.query<{ id: number }>(
+      ),
+    }));
+
+    // A statement per chunk, not per document: the HTTP driver pays a round trip for each.
+    let imported = 0;
+    for (let at = 0; at < expenses.length; at += BATCH) {
+      const chunk = expenses.slice(at, at + BATCH);
+      const result = await getDb().query<{ id: number }>(
         `INSERT INTO expenses (date, category_id, amount, business, note, vat_mode, vat_rate, sumit_document_id, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'SUMIT')
+         SELECT t.date, $1, t.amount, t.business, t.note, t.vat_mode, t.vat_rate, t.doc, 'SUMIT'
+           FROM unnest($2::date[], $3::numeric[], $4::text[], $5::text[], $6::text[], $7::numeric[], $8::bigint[])
+                AS t(date, amount, business, note, vat_mode, vat_rate, doc)
          ON CONFLICT (sumit_document_id) WHERE sumit_document_id IS NOT NULL DO NOTHING
          RETURNING id`,
-        [e.date, category, e.amount, e.business, e.note, e.vatMode, e.vatRate, row.document_id],
+        [
+          category,
+          chunk.map((e) => e.date),
+          chunk.map((e) => e.amount),
+          chunk.map((e) => e.business),
+          chunk.map((e) => e.note),
+          chunk.map((e) => e.vatMode),
+          chunk.map((e) => e.vatRate),
+          chunk.map((e) => e.doc),
+        ],
       );
       imported += result.rows.length;
     }
-    return { enabled: true, imported, creditsSkipped: credits, from };
+    return { imported, creditsSkipped, from };
   } catch (error) {
     // Before migration 043 there is no column to dedupe on: say so rather than book anything.
-    if (isMissingColumn(error, "sumit_document_id")) {
-      return { enabled: true, imported: 0, creditsSkipped: 0, from, error: "Run scripts/migrate-043-sumit-expenses.sql first." };
-    }
-    throw error;
+    const message = isMissingColumn(error, "sumit_document_id")
+      ? "Run scripts/migrate-043-sumit-expenses.sql first."
+      : error instanceof Error ? error.message : "Expense import failed.";
+    return { imported: 0, creditsSkipped: 0, from, error: message };
   }
 }

@@ -18,6 +18,7 @@ describe("site intake", () => {
     expect(typeof parseSiteOrder({})).toBe("string");
     expect(typeof parseSiteOrder({ ...base, items: [] })).toBe("string");
     expect(typeof parseSiteOrder({ ...base, delivery: "מחוץ" })).toBe("string");
+    expect(typeof parseSiteOrder({ ...base, date: "2026-02-30" })).toBe("string");
   });
   it("splits units without losing a cube", () => {
     const u = unitsFromShares([{ flavorId: 1, share: 33 }, { flavorId: 2, share: 33 }, { flavorId: 3, share: 33 }], 30);
