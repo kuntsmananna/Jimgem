@@ -70,6 +70,11 @@ export const SITE_FLAVOR_PRESETS: Record<string, Record<string, string | null>> 
   },
 };
 
+/** An own-property lookup, so a key like "constructor" or "__proto__" finds nothing instead of Object's members. */
+function own<T>(table: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
+}
+
 export const SITE_NOTE_PREFIX = "הזמנה מהאתר";
 
 /** The marker written into notes; also what a repeat delivery is matched on. */
@@ -93,7 +98,7 @@ export function parseSiteOrder(body: unknown): SiteOrder | string {
     if (typeof raw?.id !== "string" || !Number.isInteger(qty) || qty < 1 || qty > 500 || !(price >= 0)) {
       return "an item is malformed.";
     }
-    items.push({ id: raw.id, flavor: typeof raw.flavor === "string" ? raw.flavor.slice(0, 40) : "", name: String(raw.name ?? raw.id).slice(0, 120), qty, price });
+    items.push({ id: raw.id, flavor: typeof raw.flavor === "string" ? raw.flavor.trim().toLowerCase().slice(0, 40) : "", name: String(raw.name ?? raw.id).slice(0, 120), qty, price });
   }
   const total = Number(b.total);
   const shipping = Number(b.shipping ?? 0);
@@ -146,18 +151,20 @@ export function buildOrderInput(
   const unmapped: string[] = [];
   const packageLines: OrderInput["packageLines"] = [];
   for (const it of o.items) {
-    const map = SITE_PRODUCTS[it.id];
+    const map = own(SITE_PRODUCTS, it.id);
     if (!map) {
       unmapped.push(`${it.qty} × ${it.name}`);
       continue;
     }
     const typeId = lk.packageTypeByUnits.get(map.units);
     if (typeId == null) return { error: `No package type with ${map.units} units in the app.` };
-    const flavored = it.flavor ? SITE_FLAVOR_PRESETS[it.id] : undefined;
-    const presetName = flavored ? (flavored[it.flavor] ?? null) : map.preset;
+    // A box sold in flavours is filled from the flavour's own preset. No flavour, an unknown one, or one
+    // without a recipe yet is booked as an empty line and flagged for a person.
+    const flavored = own(SITE_FLAVOR_PRESETS, it.id);
+    const presetName = flavored ? (it.flavor ? (own(flavored, it.flavor) ?? null) : null) : map.preset;
     const shares = presetName ? lk.presets.get(presetName.toLowerCase()) : undefined;
     if (presetName && !shares) unmapped.push(`${it.qty} × ${it.name} (no recipe "${presetName}")`);
-    else if (flavored && !presetName) unmapped.push(`${it.qty} × ${it.name} (no recipe for this flavour)`);
+    else if (flavored && !presetName) unmapped.push(`${it.qty} × ${it.name} (${it.flavor ? "no recipe for this flavour" : "no flavour given"})`);
     packageLines.push({
       packageTypeId: String(typeId),
       quantity: it.qty,
