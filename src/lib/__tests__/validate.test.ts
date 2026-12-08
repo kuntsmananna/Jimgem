@@ -6,6 +6,7 @@ import {
   parseOrderPatch,
   parseRowId,
   parseTaskInput,
+  parsePlanHours,
   parseIngredientInput,
   parseRecipeInput,
   parseStockInput,
@@ -193,5 +194,20 @@ describe("ingredients, recipes and stock", () => {
     expect(parseStockInput({ onHand: "" })).toEqual({ ok: true, value: { onHand: null } });
     expect(parseStockInput({ onHand: "2.5" })).toEqual({ ok: true, value: { onHand: 2.5 } });
     expect(parseStockInput({ onHand: -1 }).ok).toBe(false);
+  });
+});
+
+describe("parsePlanHours", () => {
+  it("takes hours as a number or a typed string, and blank as clearing the day", () => {
+    expect(parsePlanHours({ hours: 9.5 })).toEqual({ ok: true, value: { hours: 9.5 } });
+    expect(parsePlanHours({ hours: "2" })).toEqual({ ok: true, value: { hours: 2 } });
+    expect(parsePlanHours({ hours: null })).toEqual({ ok: true, value: { hours: null } });
+    expect(parsePlanHours({ hours: "" })).toEqual({ ok: true, value: { hours: null } });
+  });
+
+  it("refuses no hours, a negative figure and more than a day", () => {
+    expect(parsePlanHours({ hours: 0 }).ok).toBe(false);
+    expect(parsePlanHours({ hours: -1 }).ok).toBe(false);
+    expect(parsePlanHours({ hours: 25 }).ok).toBe(false);
   });
 });

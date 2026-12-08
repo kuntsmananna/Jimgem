@@ -80,6 +80,7 @@ export const MIGRATIONS: MigrationEntry[] = [
   { id: "041", title: "Event sales", script: "scripts/migrate-041-event-sales.sql", markers: [{ table: "event_sales" }] },
   { id: "042", title: "Event shop", script: "scripts/migrate-042-event-shop.sql", markers: [{ column: ["event_sales", "handed_at"] }] },
   { id: "043", title: "Week plan", script: "scripts/migrate-043-task-plan.sql", markers: [{ index: "tasks_plan_date_idx" }] },
+  { id: "044", title: "Working hours per day", script: "scripts/migrate-044-plan-days.sql", markers: [{ table: "plan_days" }] },
 ];
 
 export type MigrationState = "applied" | "missing" | "data-only";

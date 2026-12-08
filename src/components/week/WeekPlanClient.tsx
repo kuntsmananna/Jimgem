@@ -3,21 +3,16 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, ListChecks, Plus, Store, Trash2, Truck } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Clock, ListChecks, Plus, Store, Trash2, Truck } from "lucide-react";
 import type { Task } from "@/lib/tasks";
 import type { StaffAccount } from "@/lib/settings";
-import { gridHours, placeTimed, type PlanEntry } from "@/lib/weekPlan";
+import type { PlanEntry } from "@/lib/weekPlan";
 import { Modal } from "@/components/Modal";
 import { Field, TextInput, SelectInput } from "@/components/Field";
 import { JellyHop } from "@/components/JellyLoader";
 import { sendWrite } from "@/components/saveError";
 import { notify } from "@/components/Notices";
 import { useIsAdmin } from "@/components/RoleContext";
-
-/** Pixels per hour on the laptop grid. */
-const HOUR_PX = 52;
-/** The shortest a timed block is drawn, so a 15-minute task still has a line of text. */
-const MIN_BLOCK_PX = 24;
 
 const WEEKDAY = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" });
 const WEEKDAY_LONG = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" });
@@ -57,6 +52,8 @@ export function WeekPlanClient({
   nextWeek,
   tasks,
   staff,
+  hours,
+  hoursAvailable,
 }: {
   days: string[];
   entries: Record<string, PlanEntry[]>;
@@ -65,9 +62,15 @@ export function WeekPlanClient({
   nextWeek: string;
   tasks: Task[];
   staff: StaffAccount[];
+  /** Day → planned working hours (v0.106.1); a day with none is absent. */
+  hours: Record<string, number>;
+  /** False until migration 044 is run — the hours are then not offered. */
+  hoursAvailable: boolean;
 }) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [hoursDay, setHoursDay] = useState<string | null>(null);
+  const editHours = hoursAvailable ? setHoursDay : undefined;
   const [picked, setPicked] = useState(days.includes(today) ? today : days[0]);
   const shownDay = days.includes(picked) ? picked : days[0];
   const taskByKey = useMemo(() => new Map(tasks.map((t) => [t.key, t])), [tasks]);
@@ -135,7 +138,15 @@ export function WeekPlanClient({
       <Legend />
 
       <div className="max-md:hidden">
-        <WeekGrid days={days} entries={entries} today={today} onOpen={openEntry} onAdd={addAt} />
+        <WeekGrid
+          days={days}
+          entries={entries}
+          today={today}
+          hours={hours}
+          onHours={editHours}
+          onOpen={openEntry}
+          onAdd={addAt}
+        />
       </div>
       <div className="md:hidden">
         <DayStrip days={days} entries={entries} today={today} picked={shownDay} onPick={setPicked} />
@@ -143,10 +154,24 @@ export function WeekPlanClient({
           day={shownDay}
           entries={entries[shownDay] ?? []}
           today={today}
+          hours={hours[shownDay] ?? null}
+          onHours={editHours}
           onOpen={openEntry}
           onAdd={() => addAt(shownDay)}
         />
       </div>
+
+      {hoursDay && (
+        <HoursModal
+          day={hoursDay}
+          hours={hours[hoursDay] ?? null}
+          onClose={() => setHoursDay(null)}
+          onSaved={() => {
+            setHoursDay(null);
+            router.refresh();
+          }}
+        />
+      )}
 
       {draft && (
         <PlanTaskModal
@@ -243,175 +268,94 @@ function EntryShell({
 const timeText = (entry: PlanEntry) =>
   entry.startLabel ? (entry.endLabel ? `${entry.startLabel}–${entry.endLabel}` : entry.startLabel) : "";
 
+/**
+ * The laptop week: a column per day, each a plain list — the day's hours
+ * of work under its heading, then its orders, vans and events, then its
+ * tasks (the order `planWeek` sorts them in). No hour scale: the owner
+ * plans a day as a list of jobs, and a timed thing simply says its time.
+ */
 function WeekGrid({
   days,
   entries,
   today,
+  hours: planHours,
+  onHours,
   onOpen,
   onAdd,
 }: {
   days: string[];
   entries: Record<string, PlanEntry[]>;
   today: string;
+  hours: Record<string, number>;
+  onHours?: (day: string) => void;
   onOpen: (entry: PlanEntry) => void;
   onAdd: (date: string, start?: string) => void;
 }) {
-  const { from, to } = useMemo(() => gridHours(new Map(Object.entries(entries))), [entries]);
-  const hours = Array.from({ length: to - from }, (_, i) => from + i);
-  const height = (to - from) * HOUR_PX;
-  const columns = "3.25rem repeat(7, minmax(0, 1fr))";
-  const anyAllDay = days.some((d) => (entries[d] ?? []).some((e) => e.start === null));
-
   return (
-    <div className="overflow-hidden rounded-card border border-line bg-white/60">
-      {/* Day headings */}
-      <div className="grid border-b border-line" style={{ gridTemplateColumns: columns }}>
-        <span />
-        {days.map((day) => {
-          const isToday = day === today;
-          return (
-            <div key={day} className="flex items-baseline justify-center gap-1.5 border-l border-line py-2.5">
-              <span className={`text-xs font-semibold ${isToday ? "text-accent" : "text-ink-soft"}`}>
-                {WEEKDAY.format(asDate(day))}
+    <div className="grid grid-cols-7 overflow-hidden rounded-card border border-line bg-white/60">
+      {days.map((day, i) => {
+        const isToday = day === today;
+        const list = entries[day] ?? [];
+        return (
+          <div
+            key={day}
+            className={`group flex min-w-0 flex-col ${i ? "border-l border-line" : ""} ${isToday ? "bg-accent/5" : ""}`}
+          >
+            <div className="flex flex-col items-center gap-1.5 border-b border-line py-2.5">
+              <span className="flex items-baseline gap-1.5">
+                <span className={`text-xs font-semibold ${isToday ? "text-accent" : "text-ink-soft"}`}>
+                  {WEEKDAY.format(asDate(day))}
+                </span>
+                <span
+                  className={`flex h-7 min-w-7 items-center justify-center rounded-full px-1 font-display text-base font-bold ${
+                    isToday ? "bg-accent text-white" : "text-ink"
+                  }`}
+                >
+                  {dayNumber(day)}
+                </span>
               </span>
-              <span
-                className={`flex h-7 min-w-7 items-center justify-center rounded-full px-1 font-display text-base font-bold ${
-                  isToday ? "bg-accent text-white" : "text-ink"
-                }`}
-              >
-                {dayNumber(day)}
-              </span>
+              <HoursChip hours={planHours[day] ?? null} onEdit={onHours ? () => onHours(day) : undefined} />
             </div>
-          );
-        })}
-      </div>
-
-      {/* All day */}
-      {anyAllDay && (
-        <div className="grid border-b border-line" style={{ gridTemplateColumns: columns }}>
-          <span className="px-1.5 pt-2 text-right text-[10px] font-semibold leading-tight text-ink-soft">All day</span>
-          {days.map((day) => (
-            <div
-              key={day}
-              className={`flex flex-col gap-1 border-l border-line p-1 ${day === today ? "bg-accent/5" : ""}`}
-            >
-              {(entries[day] ?? [])
-                .filter((e) => e.start === null)
-                .map((entry) => (
+            <ul className="flex min-h-48 flex-1 flex-col gap-1 p-1.5">
+              {list.map((entry, at) => (
+                <li
+                  key={entry.key}
+                  className={entry.kind === "task" && at > 0 && list[at - 1].kind !== "task" ? "mt-2" : ""}
+                >
                   <EntryShell
-                    key={entry.key}
                     entry={entry}
                     onOpen={onOpen}
-                    className={`flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-semibold leading-tight ${entryClass(entry)}`}
+                    className={`flex w-full flex-col gap-0.5 rounded-lg px-2 py-1.5 text-[12px] leading-snug transition-[filter] hover:brightness-[0.97] ${entryClass(entry)}`}
                   >
-                    <span className="shrink-0 opacity-70">{KIND_STYLE[entry.kind].icon}</span>
-                    <span className="truncate" data-private={entry.kind !== "task" ? "" : undefined}>
-                      {entry.title}
+                    <span className="flex items-start gap-1 font-semibold">
+                      <span className="mt-0.5 shrink-0 opacity-70">{KIND_STYLE[entry.kind].icon}</span>
+                      <span dir="auto" className="min-w-0 break-words" data-private={entry.kind !== "task" ? "" : undefined}>
+                        {entry.title}
+                      </span>
                     </span>
+                    {(entry.startLabel || entry.detail) && (
+                      <span className="text-[11px] opacity-75">
+                        {timeText(entry) && <span className="tabular-nums">{timeText(entry)}</span>}
+                        {timeText(entry) && entry.detail ? " · " : ""}
+                        {entry.detail && (
+                          <span data-private={entry.kind === "task" ? undefined : ""}>{entry.detail}</span>
+                        )}
+                      </span>
+                    )}
                   </EntryShell>
-                ))}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Hours */}
-      <div className="grid" style={{ gridTemplateColumns: columns }}>
-        <div className="relative" style={{ height }}>
-          {hours.map((h, i) => (
-            <span
-              key={h}
-              className="absolute right-1.5 -translate-y-1/2 text-[10px] font-semibold tabular-nums text-ink-soft"
-              style={{ top: i * HOUR_PX }}
-            >
-              {i === 0 ? "" : `${String(h).padStart(2, "0")}:00`}
-            </span>
-          ))}
-        </div>
-        {days.map((day) => (
-          <DayColumn
-            key={day}
-            day={day}
-            entries={entries[day] ?? []}
-            from={from}
-            height={height}
-            hours={hours.length}
-            isToday={day === today}
-            onOpen={onOpen}
-            onAdd={onAdd}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function DayColumn({
-  day,
-  entries,
-  from,
-  height,
-  hours,
-  isToday,
-  onOpen,
-  onAdd,
-}: {
-  day: string;
-  entries: PlanEntry[];
-  from: number;
-  height: number;
-  hours: number;
-  isToday: boolean;
-  onOpen: (entry: PlanEntry) => void;
-  onAdd: (date: string, start?: string) => void;
-}) {
-  const placed = useMemo(() => placeTimed(entries), [entries]);
-  return (
-    <div
-      className={`relative cursor-cell border-l border-line ${isToday ? "bg-accent/5" : ""}`}
-      style={{
-        height,
-        backgroundImage: `repeating-linear-gradient(to bottom, transparent 0, transparent ${HOUR_PX - 1}px, var(--color-line) ${HOUR_PX - 1}px, var(--color-line) ${HOUR_PX}px)`,
-      }}
-      title="Click an empty hour to add a task"
-      onClick={(e) => {
-        // The hour clicked, rounded down to the half hour.
-        const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
-        const half = Math.max(0, Math.min(hours * 2 - 1, Math.floor((y / HOUR_PX) * 2)));
-        const minutes = from * 60 + half * 30;
-        onAdd(day, `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${minutes % 60 ? "30" : "00"}`);
-      }}
-    >
-      {placed.map(({ entry, lane, lanes }) => {
-        const top = ((entry.start! - from * 60) / 60) * HOUR_PX;
-        const bottom = Math.min(((entry.end! - from * 60) / 60) * HOUR_PX, height);
-        const blockHeight = Math.max(bottom - top, MIN_BLOCK_PX);
-        return (
-          <EntryShell
-            key={entry.key}
-            entry={entry}
-            onOpen={onOpen}
-            className={`absolute flex flex-col overflow-hidden rounded-lg px-1.5 py-1 text-[11px] leading-tight shadow-[0_4px_10px_-8px_rgb(150_95_65/0.5)] transition-[filter] hover:brightness-[0.97] ${entryClass(entry)}`}
-            style={{
-              top: top + 1,
-              height: blockHeight - 2,
-              left: `calc(${(lane / lanes) * 100}% + 2px)`,
-              width: `calc(${100 / lanes}% - 4px)`,
-            }}
-          >
-            <span className="flex items-center gap-1 font-bold">
-              <span className="shrink-0 opacity-70">{KIND_STYLE[entry.kind].icon}</span>
-              <span className="truncate" data-private={entry.kind !== "task" ? "" : undefined}>
-                {entry.title}
-              </span>
-            </span>
-            {blockHeight > 34 && <span className="truncate tabular-nums opacity-75">{timeText(entry)}</span>}
-            {blockHeight > 48 && entry.detail && (
-              <span className="truncate opacity-75" data-private={entry.kind === "task" ? undefined : ""}>
-                {entry.detail}
-              </span>
-            )}
-          </EntryShell>
+                </li>
+              ))}
+              <li className="mt-auto pt-1">
+                <button
+                  type="button"
+                  onClick={() => onAdd(day)}
+                  className="flex w-full items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-semibold text-ink-soft opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 print:hidden"
+                >
+                  <Plus size={12} /> Add
+                </button>
+              </li>
+            </ul>
+          </div>
         );
       })}
     </div>
@@ -461,21 +405,30 @@ function Agenda({
   day,
   entries,
   today,
+  hours,
+  onHours,
   onOpen,
   onAdd,
 }: {
   day: string;
   entries: PlanEntry[];
   today: string;
+  hours: number | null;
+  onHours?: (day: string) => void;
   onOpen: (entry: PlanEntry) => void;
   onAdd: () => void;
 }) {
+  // A day that is all untimed is a plain list, with no empty time column down its side.
+  const anyTimed = entries.some((e) => e.startLabel);
   return (
     <div className="mt-4">
-      <h2 className="mb-2 font-display text-xl font-bold text-ink">
-        {day === today ? <span className="text-accent">Today</span> : WEEKDAY_LONG.format(asDate(day))}{" "}
-        <span className="text-base font-semibold text-ink-soft">{DAY_MONTH.format(asDate(day))}</span>
-      </h2>
+      <div className="mb-2 flex items-center gap-2">
+        <h2 className="mr-auto font-display text-xl font-bold text-ink">
+          {day === today ? <span className="text-accent">Today</span> : WEEKDAY_LONG.format(asDate(day))}{" "}
+          <span className="text-base font-semibold text-ink-soft">{DAY_MONTH.format(asDate(day))}</span>
+        </h2>
+        <HoursChip hours={hours} onEdit={onHours ? () => onHours(day) : undefined} size="md" />
+      </div>
       {entries.length === 0 ? (
         <button
           onClick={onAdd}
@@ -488,9 +441,11 @@ function Agenda({
         <ul className="flex flex-col gap-2">
           {entries.map((entry) => (
             <li key={entry.key} className="motion-row flex gap-3">
-              <span className="w-12 shrink-0 pt-3 text-right text-sm font-bold tabular-nums text-ink">
-                {entry.startLabel ?? <span className="text-xs font-semibold text-ink-soft">All day</span>}
-              </span>
+              {anyTimed && (
+                <span className="w-12 shrink-0 pt-3 text-right text-sm font-bold tabular-nums text-ink">
+                  {entry.startLabel ?? ""}
+                </span>
+              )}
               <EntryShell
                 entry={entry}
                 onOpen={onOpen}
@@ -498,7 +453,7 @@ function Agenda({
               >
                 <span className="flex items-center gap-1.5 text-[15px] font-bold">
                   <span className="shrink-0 opacity-70">{KIND_STYLE[entry.kind].icon}</span>
-                  <span className="min-w-0 break-words" data-private={entry.kind !== "task" ? "" : undefined}>
+                  <span dir="auto" className="min-w-0 break-words" data-private={entry.kind !== "task" ? "" : undefined}>
                     {entry.title}
                   </span>
                 </span>
@@ -518,6 +473,128 @@ function Agenda({
         </ul>
       )}
     </div>
+  );
+}
+
+const hoursText = (h: number) => `${Number.isInteger(h) ? h : h.toFixed(2).replace(/0$/, "")} h of work`;
+
+/**
+ * A day's planned working hours, above its orders and tasks: a dark pill
+ * with a clock, because it is a fact about the day rather than one more
+ * thing to do in it. A day without a figure offers "+ Hours" — on a laptop
+ * only while its heading is hovered, so seven of them do not crowd the row.
+ */
+function HoursChip({ hours, onEdit, size = "sm" }: { hours: number | null; onEdit?: () => void; size?: "sm" | "md" }) {
+  const big = size === "md";
+  if (hours === null) {
+    if (!onEdit) return big ? null : <span className="h-5" />;
+    return (
+      <button
+        type="button"
+        onClick={onEdit}
+        className={`press flex items-center gap-1 rounded-full border border-dashed border-ink/30 font-semibold text-ink-soft ${
+          big ? "px-3 py-1.5 text-xs" : "h-5 px-2 text-[10px] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+        }`}
+      >
+        <Plus size={big ? 12 : 10} /> Hours
+      </button>
+    );
+  }
+  const body = (
+    <>
+      <Clock size={big ? 13 : 11} />
+      {hoursText(hours)}
+    </>
+  );
+  const className = `flex items-center gap-1 rounded-full bg-ink font-bold text-cream tabular-nums ${
+    big ? "px-3 py-1.5 text-xs" : "h-5 px-2 text-[10px]"
+  }`;
+  return onEdit ? (
+    <button type="button" onClick={onEdit} className={`press ${className}`} title="Change the planned hours">
+      {body}
+    </button>
+  ) : (
+    <span className={className}>{body}</span>
+  );
+}
+
+/** Set, change or clear a day's planned working hours. */
+function HoursModal({
+  day,
+  hours,
+  onClose,
+  onSaved,
+}: {
+  day: string;
+  hours: number | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [value, setValue] = useState(hours === null ? "" : String(hours));
+  const [busy, setBusy] = useState(false);
+  const parsed = value.trim() === "" ? null : Number(value);
+  const invalid = parsed !== null && (!Number.isFinite(parsed) || parsed <= 0 || parsed > 24);
+
+  async function save(next: number | null) {
+    if (busy || (next !== null && invalid)) return;
+    setBusy(true);
+    const { error } = await sendWrite("hours", `/api/plan-days/${day}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hours: next }),
+    });
+    setBusy(false);
+    if (error) {
+      notify(error);
+      return;
+    }
+    onSaved();
+  }
+
+  return (
+    <Modal
+      title={`Hours of work · ${WEEKDAY.format(asDate(day))} ${DAY_MONTH.format(asDate(day))}`}
+      icon={<Clock size={17} />}
+      onClose={onClose}
+    >
+      <div className="fields-lit flex flex-col gap-3">
+        <Field label="Hours planned" error={invalid ? "Between 0 and 24." : undefined}>
+          <TextInput
+            autoFocus
+            type="number"
+            inputMode="decimal"
+            step="0.5"
+            min="0"
+            max="24"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void save(parsed);
+            }}
+          />
+        </Field>
+        <div className="mt-2 flex items-center gap-2">
+          {hours !== null && (
+            <button
+              onClick={() => void save(null)}
+              className="rounded-full border border-line px-4 py-1.5 text-xs font-semibold text-ink-soft"
+            >
+              Clear
+            </button>
+          )}
+          <span className="flex-1" />
+          <button onClick={onClose} className="rounded-full border border-line px-4 py-1.5 text-xs font-semibold text-ink">
+            Cancel
+          </button>
+          <button
+            onClick={() => void save(parsed)}
+            className="press inline-flex min-w-[5.5rem] items-center justify-center rounded-full bg-black px-4 py-1.5 text-xs font-semibold text-cream"
+          >
+            {busy ? <JellyHop label="Saving" /> : "Save"}
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

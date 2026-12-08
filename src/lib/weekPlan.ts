@@ -100,6 +100,8 @@ export function clockOf(minutes: number): string {
  * Everything on one week, by day. `unitsOf` and `isQuote` come from the
  * caller, which holds the package types and the stages.
  */
+const KIND_RANK: Record<PlanKind, number> = { order: 0, delivery: 1, event: 2, task: 3 };
+
 export function planWeek(input: {
   days: string[];
   orders: Order[];
@@ -188,7 +190,16 @@ export function planWeek(input: {
   }
 
   for (const entries of byDay.values()) {
-    entries.sort((a, b) => (a.start ?? -1) - (b.start ?? -1) || a.title.localeCompare(b.title));
+    // The day's orders, vans and events above its tasks — what the day is
+    // for, then what has to be done for it — each half by time (untimed
+    // first), and tasks in the order they were written, which is the plan's.
+    entries.sort(
+      (a, b) =>
+        Number(a.kind === "task") - Number(b.kind === "task") ||
+        (a.start ?? -1) - (b.start ?? -1) ||
+        KIND_RANK[a.kind] - KIND_RANK[b.kind] ||
+        (a.kind === "task" ? Number(a.refId) - Number(b.refId) : a.title.localeCompare(b.title)),
+    );
   }
   return byDay;
 }

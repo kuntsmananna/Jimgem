@@ -56,6 +56,20 @@ describe("planWeek", () => {
   });
 });
 
+describe("a day's all-day entries", () => {
+  it("lists the orders above the tasks, and the tasks in the order they were written", () => {
+    const task = (key: string, title: string) =>
+      ({ key, title, staffId: null, staffName: null, doneAt: null, planDate: "2026-12-10", startTime: null, endTime: null });
+    const week = planWeek({
+      ...base,
+      days: weekDays("2026-12-06"),
+      orders: [order({ customer: "Zohar" })],
+      tasks: [task("12", "Base Midori"), task("9", "Inject Kir")],
+    });
+    expect(week.get("2026-12-10")!.map((e) => e.title)).toEqual(["Zohar", "Inject Kir", "Base Midori"]);
+  });
+});
+
 describe("placeTimed", () => {
   const e = (key: string, start: number, end: number): PlanEntry =>
     ({ key, kind: "task", title: key, detail: "", date: "d", start, end, startLabel: null, endLabel: null, refId: key }) as PlanEntry;

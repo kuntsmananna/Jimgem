@@ -1,6 +1,7 @@
 import { getOrders } from "@/lib/orders";
 import { getEvents } from "@/lib/events";
 import { getTasks } from "@/lib/tasks";
+import { getPlanHours } from "@/lib/planDays";
 import { getPackageTypes, getProductionStages, getStaff } from "@/lib/settings";
 import { requireSignedInPage } from "@/lib/guard";
 import { isAdmin } from "@/lib/roles";
@@ -33,7 +34,7 @@ export default async function WeekPage({ searchParams }: PageProps<"/week">) {
   const start = weekStart(anchor);
   const days = weekDays(start);
 
-  const [role, orders, eventData, tasks, staff, stages, packageTypes] = await Promise.all([
+  const [role, orders, eventData, tasks, staff, stages, packageTypes, planHours] = await Promise.all([
     requireSignedInPage(),
     getOrders(),
     getEvents(),
@@ -42,6 +43,7 @@ export default async function WeekPage({ searchParams }: PageProps<"/week">) {
     // Archived included: an order already booked may use a retired one.
     getProductionStages(true),
     getPackageTypes(true),
+    getPlanHours(days[0], days[6]),
   ]);
 
   const stageByKey = new Map(stages.map((s) => [s.key, s]));
@@ -64,6 +66,8 @@ export default async function WeekPage({ searchParams }: PageProps<"/week">) {
       nextWeek={addDays(start, 7)}
       tasks={tasks.filter((t) => t.planDate && days.includes(t.planDate))}
       staff={isAdmin(role) ? staff : redactStaff(staff)}
+      hours={planHours.hours}
+      hoursAvailable={planHours.available}
     />
   );
 }

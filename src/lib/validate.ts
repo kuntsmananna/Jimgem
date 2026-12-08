@@ -317,6 +317,18 @@ export function parseTaskInput(body: unknown): Parsed<TaskInput> {
   });
 }
 
+/**
+ * A day's planned working hours (v0.106.1): a number of hours above 0 and
+ * at most 24, or blank/null to clear the day's figure.
+ */
+export function parsePlanHours(body: unknown): Parsed<{ hours: number | null }> {
+  return run(body, (r) => {
+    const hours = r.optionalNumber("hours", "The hours", { max: 24 });
+    if (hours !== null && hours <= 0) throw new Invalid("The hours have to be more than 0.");
+    return { hours };
+  });
+}
+
 export function parseIngredientInput(body: unknown): Parsed<IngredientInput> {
   return run(body, (r) => {
     const name = r.text("name", "The name").trim();

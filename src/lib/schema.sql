@@ -820,3 +820,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS events_public_token_idx ON events (public_toke
 
 ALTER TABLE event_sales ADD COLUMN IF NOT EXISTS handed_at TIMESTAMPTZ;
 
+-- The week plan's working hours per day (v0.106.1, migration 044) -- one
+-- row per day that has a figure, drawn above that day's tasks
+CREATE TABLE IF NOT EXISTS plan_days (
+  day DATE PRIMARY KEY,
+  hours NUMERIC(4, 2) NOT NULL CHECK (hours > 0 AND hours <= 24),
+  updated_at TIMESTAMPTZ(3) NOT NULL DEFAULT now(),
+  updated_by TEXT
+);

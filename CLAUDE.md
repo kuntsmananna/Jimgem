@@ -1930,6 +1930,31 @@ to the plan fails** — the write names columns that do not exist yet.
   keeps it). Measured to fit at 1024, 1100, 1151, 1200 and 1279.
 - Announced to everyone (`v0.106.0-week-plan`, art `week-plan`).
 
+### v0.106.1 — a day's working hours, above its orders and tasks
+
+**Run `scripts/migrate-044-plan-days.sql` before shipping** (one new table,
+watched by `row_revisions`). Until it is run the week plan draws no hours
+and offers no "+ Hours" (`getPlanHours` answers `available: false`).
+
+- **`plan_days`** holds how many hours of work are planned for a day — one
+  row per day that has a figure (`src/lib/planDays.ts`). It is drawn as a
+  dark clock pill **under the day's heading**, above everything else in
+  that day, rather than as a task: it says how big the day is, not
+  something to tick off. A day with none offers a dashed "+ Hours" (on a
+  laptop only while that heading is hovered); either opens `HoursModal`.
+  Saved through `PUT /api/plan-days/<day>` (`parsePlanHours`; null clears),
+  by anyone signed in — `plan-days` is allowed beside the staff segments.
+- **A day is a list, not an hour grid** (the owner's call): on a laptop
+  each of the seven columns lists the day under its heading and hours —
+  orders, vans and events first, then the tasks, a timed thing saying its
+  time on its own line — with "+ Add" at the foot. The v0.106.0 hour scale
+  and its click-an-hour-to-add went; `placeTimed` and `gridHours` stay in
+  `weekPlan.ts`, tested, for if it is wanted back. On a phone the agenda
+  drops its time column on a day with nothing timed.
+- **Within a day the orders lead and the tasks follow**: `planWeek` sorts
+  tasks after everything else, each half by time (untimed first), and
+  tasks in the order they were written (their id), which is the plan's.
+
 ## Data-fetching conventions
 
 - Server Components fetch DB data directly at render time (via

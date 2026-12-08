@@ -75,7 +75,8 @@ export function staffCanReach(pathname: string): boolean {
     const resource = (parts[1] ?? "").replace(/\.rsc$/, "");
     // Dismissing a "what's new" popup is every login's own business, and
     // a staff login refused here would see the same popup on every visit.
-    return STAFF_SEGMENTS.has(resource) || resource === "announcements";
+    // The week plan's hours per day are part of the plan, which is everyone's.
+    return STAFF_SEGMENTS.has(resource) || resource === "announcements" || resource === "plan-days";
   }
   return STAFF_SEGMENTS.has(first);
 }
