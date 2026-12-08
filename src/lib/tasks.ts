@@ -34,6 +34,18 @@ export interface Task {
   /** The version a save is matched against — see StaleWriteError. */
   updatedAt: string;
   updatedBy: string;
+  /** The day it is planned for (v0.106, the week plan), YYYY-MM-DD; null for an ordinary to-do. */
+  planDate: string | null;
+  /** "HH:MM", Israel's wall clock; null for no time. */
+  startTime: string | null;
+  endTime: string | null;
+}
+
+/** Where on the week plan a task sits. */
+export interface TaskPlan {
+  date: string | null;
+  start: string | null;
+  end: string | null;
 }
 
 export interface TaskInput {
@@ -41,6 +53,11 @@ export interface TaskInput {
   staffId: number | null;
   /** Ticked or not. The route turns this into a stamp, or clears one. */
   done: boolean;
+  /**
+   * The day and hours (v0.106). Left out by the to-do list, whose saves
+   * then leave a planned task's day alone — only the week plan sends it.
+   */
+  plan?: TaskPlan;
 }
 
 interface DbTaskRow {
@@ -52,7 +69,15 @@ interface DbTaskRow {
   created_at: string | Date;
   updated_at: string | Date;
   updated_by: string | null;
+  // Missing before migration 043; SELECT * then simply lacks them.
+  plan_date?: string | Date | null;
+  start_time?: string | null;
+  end_time?: string | null;
 }
+
+const clock = (value: string | null | undefined) => (value ? value.slice(0, 5) : null);
+const day = (value: string | Date | null | undefined) =>
+  value ? (typeof value === "string" ? value.slice(0, 10) : isoStamp(value).slice(0, 10)) : null;
 
 function mapTask(row: DbTaskRow, staffNameById: Map<number, string>): Task {
   return {
@@ -65,6 +90,9 @@ function mapTask(row: DbTaskRow, staffNameById: Map<number, string>): Task {
     createdAt: isoStamp(row.created_at),
     updatedAt: isoStamp(row.updated_at),
     updatedBy: row.updated_by ?? "",
+    planDate: day(row.plan_date),
+    startTime: clock(row.start_time),
+    endTime: clock(row.end_time),
   };
 }
 
@@ -107,13 +135,23 @@ export async function getTasks(): Promise<Task[]> {
 
 export async function createTask(input: TaskInput, editor?: string): Promise<Task> {
   const db = getDb();
+  // The plan columns only when a plan is given, so the to-do list keeps
+  // adding tasks on a database that has not had migration 043 yet.
+  const plan = input.plan;
   const [{ rows }, staff] = await Promise.all([
-    db.query<DbTaskRow>(
-      `INSERT INTO tasks (title, staff_id, done_at, done_by, updated_by)
-       VALUES ($1, $2, ${input.done ? "now()" : "NULL"}, $3, $4)
-       RETURNING *`,
-      [input.title.trim(), input.staffId, input.done ? (editor ?? null) : null, editor ?? null],
-    ),
+    plan
+      ? db.query<DbTaskRow>(
+          `INSERT INTO tasks (title, staff_id, done_at, done_by, updated_by, plan_date, start_time, end_time)
+           VALUES ($1, $2, ${input.done ? "now()" : "NULL"}, $3, $4, $5, $6, $7)
+           RETURNING *`,
+          [input.title.trim(), input.staffId, input.done ? (editor ?? null) : null, editor ?? null, plan.date, plan.start, plan.end],
+        )
+      : db.query<DbTaskRow>(
+          `INSERT INTO tasks (title, staff_id, done_at, done_by, updated_by)
+           VALUES ($1, $2, ${input.done ? "now()" : "NULL"}, $3, $4)
+           RETURNING *`,
+          [input.title.trim(), input.staffId, input.done ? (editor ?? null) : null, editor ?? null],
+        ),
     getStaff(),
   ]);
   return mapTask(rows[0], new Map(staff.map((person) => [person.id, person.name])));
@@ -145,10 +183,12 @@ export async function updateTask(id: number, input: TaskInput, editor?: string):
                 ELSE NULL
               END,
               updated_at = now(),
-              updated_by = $4
+              updated_by = $4${input.plan ? ", plan_date = $6, start_time = $7, end_time = $8" : ""}
         WHERE id = $5 AND deleted_at IS NULL
         RETURNING *`,
-      [input.title.trim(), input.staffId, input.done, editor ?? null, id],
+      input.plan
+        ? [input.title.trim(), input.staffId, input.done, editor ?? null, id, input.plan.date, input.plan.start, input.plan.end]
+        : [input.title.trim(), input.staffId, input.done, editor ?? null, id],
     ),
     getStaff(),
   ]);

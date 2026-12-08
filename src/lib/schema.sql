@@ -626,7 +626,12 @@ CREATE TABLE IF NOT EXISTS tasks (
   updated_by TEXT,
   -- Put aside rather than destroyed, like an order or an expense, so the
   -- Undo beside "Task deleted" brings back the same row
-  deleted_at TIMESTAMPTZ(3)
+  deleted_at TIMESTAMPTZ(3),
+  -- The week plan (migration 043): the day and the hours a task is put
+  -- on, all optional -- a task with no day is an ordinary to-do
+  plan_date DATE,
+  start_time TIME,
+  end_time TIME
 );
 
 -- The list's own order: open first, newest at the top of each half.

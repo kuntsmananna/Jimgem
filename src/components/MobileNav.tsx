@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
+  CalendarDays,
   ClipboardList,
   ChefHat,
   Ellipsis,
@@ -53,6 +54,7 @@ const BAR = [
 const MORE = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/clients", label: "Clients", icon: Users },
+  { href: "/week", label: "Week plan", icon: CalendarDays },
   { href: "/prep", label: "Prep sheet", icon: ChefHat },
   { href: "/biz-plan", label: "Biz Plan", icon: TrendingUp },
   { href: "/settings", label: "Settings", icon: Settings },
@@ -72,6 +74,7 @@ const MORE = [
 const STAFF_BAR = [
   { href: "/orders", label: "Orders", icon: ClipboardList },
   { href: "/tasks", label: "Tasks", icon: ListChecks },
+  { href: "/week", label: "Week", icon: CalendarDays },
 ];
 
 /** The staff bar's Jelly cell face: the blob, quivering while the mode is on. */
@@ -256,6 +259,7 @@ const PAGES = [
   // Was missing here (v0.104.5) — only `MORE`, which lights the bar's More
   // cell, listed it — so a phone had no way into Events at all.
   { href: "/events", label: "Events", icon: Store },
+  { href: "/week", label: "Week plan", icon: CalendarDays },
   { href: "/prep", label: "Prep sheet", icon: ChefHat },
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/biz-plan", label: "Biz Plan", icon: TrendingUp },

@@ -27,6 +27,7 @@ import { HideModeButton } from "@/components/HideMode";
 const LINKS = [
   { href: "/", label: "Dashboard" },
   { href: "/orders", label: "Orders" },
+  { href: "/week", label: "Week" },
   { href: "/events", label: "Events" },
   { href: "/clients", label: "Clients" },
   { href: "/expenses", label: "Expenses" },
@@ -49,6 +50,7 @@ const STAFF_LINKS = [
   { href: "/orders", label: "Orders" },
   { href: "/prep", label: "Prep" },
   { href: "/tasks", label: "Tasks" },
+  { href: "/week", label: "Week" },
 ];
 
 /**
@@ -79,6 +81,7 @@ const PHONE_TITLES: Record<string, string> = {
   "/biz-plan": "Biz Plan",
   "/settings": "Settings",
   "/prep": "Prep sheet",
+  "/week": "Week plan",
 };
 
 export function Nav({ name, version }: { name: string; version: string }) {
@@ -111,8 +114,8 @@ export function Nav({ name, version }: { name: string; version: string }) {
        along the bottom and the sheet behind More. */
     /* A step slimmer on a phone (`max-md:py-3`): it is sticky, so every
        pixel of it is taken from the list under it for as long as you scroll. */
-    <header ref={header} className="group/header print:hidden sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-line bg-cream/95 px-8 py-4 max-xl:px-5 backdrop-blur max-md:px-4 max-md:py-3">
-      <div className="flex items-center gap-8 max-xl:gap-5">
+    <header ref={header} className="group/header print:hidden sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-line bg-cream/95 px-8 py-4 max-xl:px-5 max-[1150px]:px-4 backdrop-blur max-md:px-4 max-md:py-3">
+      <div className="flex items-center gap-8 max-xl:gap-5 max-[1150px]:gap-3">
         {/* The mark itself, and still the way back to the Dashboard.
             Sized by height, and 40px rather than the 32 that would match
             the pills beside it: the script's hairlines close up below
@@ -137,7 +140,7 @@ export function Nav({ name, version }: { name: string; version: string }) {
                 href={link.href}
                 // One line always (v0.104.4): "Biz Plan" wrapped onto two in
                 // a narrow window. The padding gives first.
-                className={`rounded-full px-4 py-2 text-sm font-semibold whitespace-nowrap transition max-xl:px-3 ${
+                className={`rounded-full px-4 py-2 text-sm font-semibold whitespace-nowrap transition max-xl:px-3 max-[1150px]:px-1.5 max-[1150px]:text-[13px] ${
                   active ? "bg-black text-cream" : "text-ink-soft hover:bg-black/5 hover:text-ink"
                 }`}
               >
@@ -170,7 +173,7 @@ export function Nav({ name, version }: { name: string; version: string }) {
         </h1>
       )}
 
-      <div className="flex shrink-0 items-center gap-3 max-md:hidden">
+      <div className="flex shrink-0 items-center gap-3 max-[1150px]:gap-2 max-md:hidden">
         {/* Every release again, on demand — for staff too, who are told
             about the ones that concern them. */}
         <WhatsNewButton />
@@ -282,7 +285,10 @@ export function VatViewToggle() {
               : "opacity-55 hover:opacity-100"
           }`}
         >
-          {VAT_VIEW_LABEL[option]}
+          {/* "VAT" goes on a laptop narrower than 1150px (v0.106), where the
+              row gained the Week pill; the title still says it in full. */}
+          {VAT_VIEW_LABEL[option].replace(/ VAT$/, "")}
+          {VAT_VIEW_LABEL[option].endsWith(" VAT") && <span className="md:max-[1150px]:hidden"> VAT</span>}
         </button>
       ))}
     </div>

@@ -53,7 +53,7 @@ export function canSeeMoney(role: Role | string | null | undefined): boolean {
  * month is out of reach until somebody decides it should not be — the same
  * fail-closed rule the column default follows.
  */
-const STAFF_SEGMENTS = new Set(["orders", "tasks", "prep"]);
+const STAFF_SEGMENTS = new Set(["orders", "tasks", "prep", "week"]);
 
 /**
  * May a staff account reach this path?

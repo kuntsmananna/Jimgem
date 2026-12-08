@@ -35,7 +35,8 @@ export type AnnouncementArt =
   | "self-service"
   | "event-table"
   | "event-before"
-  | "event-hand-over";
+  | "event-hand-over"
+  | "week-plan";
 
 export type ItemIcon =
   | "amount"
@@ -109,6 +110,32 @@ export const EVENTS_HELP = {
 export const EVENTS_HELP_ORDER = ["setup", "table", "beforeDay", "register", "selfService", "handOver"] as const;
 
 export const ANNOUNCEMENTS: Announcement[] = [
+  /* v0.106 — the week plan, for everyone (it carries no money). */
+  {
+    id: "v0.106.0-week-plan",
+    released: "2026-12-08",
+    audience: ["admin", "staff"],
+    art: "week-plan",
+    title: "The week, as a diary",
+    lede: "Week shows Sunday to Saturday the way a calendar does — every order, delivery, sale event and planned task at its time.",
+    items: [
+      {
+        icon: "day",
+        title: "Where to find it",
+        text: "Week in the top menu on a laptop. On a phone: More → Week plan (the bottom bar, for a staff login). Arrows move a week; This week comes back.",
+      },
+      {
+        icon: "clock",
+        title: "It fills itself",
+        text: "Orders appear at their start time and the van at its delivery time; sale events run from–until. Anything with no time sits in All day. Tap one to open it.",
+      },
+      {
+        icon: "select",
+        title: "Add your own",
+        text: "Add to plan (or click an empty hour on a laptop): what, which day, from, until, and who. It also shows on the to-do list, and is ticked off from either.",
+      },
+    ],
+  },
   /*
    * v0.100-v0.105 — selling at events. Admins only: events, the register
    * and the money are theirs. Listed in the seller's order; the arrival

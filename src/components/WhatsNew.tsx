@@ -300,6 +300,7 @@ const ART: Record<AnnouncementArt, () => React.JSX.Element> = {
   "event-table": EventTableIllustration,
   "event-before": EventBeforeIllustration,
   "event-hand-over": EventHandOverIllustration,
+  "week-plan": WeekPlanIllustration,
 };
 
 /** One release: its picture, its heading, what it changed. */
@@ -825,6 +826,51 @@ function CalendarIllustration() {
               🍸 Maya Levi · 120 units
             </p>
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** v0.106: a week of seven columns with an order, a van, a task and a market in them. */
+function WeekPlanIllustration() {
+  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const blocks = [
+    { day: 1, top: 6, h: 22, fill: "bg-white border border-ink/10", label: "Buy" },
+    { day: 2, top: 14, h: 32, fill: "bg-white border border-ink/10", label: "Prep" },
+    { day: 2, top: 58, h: 14, fill: "bg-tile-mint", label: "Van" },
+    { day: 2, top: 74, h: 30, fill: "bg-tile-peach", label: "Maya" },
+    { day: 4, top: 30, h: 36, fill: "bg-tile-peach border border-dashed border-ink/50", label: "Quote" },
+    { day: 6, top: 60, h: 46, fill: "bg-tile-lavender", label: "Market" },
+  ];
+  return (
+    <div aria-hidden className="relative h-48 overflow-hidden rounded-2xl bg-band">
+      <Cube color={SERIES_COLORS.jasmine} className="top-3 left-3 size-5 rotate-[-12deg]" />
+      <Cube color={SERIES_COLORS.midori} className="right-3 bottom-3 size-6 rotate-[16deg]" />
+      <div className="absolute inset-x-8 top-4 bottom-4 rounded-xl bg-card p-2.5 shadow-md max-md:inset-x-5">
+        <div className="grid grid-cols-7 gap-1 text-center text-[9px] font-bold text-ink-soft">
+          {days.map((d, i) => (
+            <span key={d} className={i === 2 ? "rounded-full bg-accent text-white" : ""}>
+              {d}
+            </span>
+          ))}
+        </div>
+        <div className="relative mt-1.5 grid h-[7.25rem] grid-cols-7 gap-1">
+          {days.map((d, i) => (
+            <div key={d} className={`relative rounded-md ${i === 2 ? "bg-accent/10" : "bg-ink/[0.03]"}`}>
+              {blocks
+                .filter((b) => b.day === i)
+                .map((b) => (
+                  <span
+                    key={b.label}
+                    className={`absolute inset-x-0.5 truncate rounded px-0.5 text-[8px] leading-tight font-semibold text-ink ${b.fill}`}
+                    style={{ top: b.top, height: b.h }}
+                  >
+                    {b.label}
+                  </span>
+                ))}
+            </div>
+          ))}
         </div>
       </div>
     </div>

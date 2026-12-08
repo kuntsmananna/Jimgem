@@ -301,7 +301,19 @@ export function parseTaskInput(body: unknown): Parsed<TaskInput> {
   return run(body, (r) => {
     const title = r.text("title", "The task", 1000);
     if (!title.trim()) throw new Invalid("A task needs something to say.");
-    return { title, staffId: r.id("staffId", "Who it's for"), done: r.bool("done", "Done") };
+    const task: TaskInput = { title, staffId: r.id("staffId", "Who it's for"), done: r.bool("done", "Done") };
+    // The week plan sends its day and hours; the to-do list sends neither,
+    // and its saves must then leave a planned task's day where it is.
+    if (body && typeof body === "object" && "planDate" in body) {
+      const raw = (body as { planDate?: unknown }).planDate;
+      const date = raw === null || raw === "" ? null : r.date("planDate", "The day");
+      const start = r.time("startTime", "From");
+      const end = r.time("endTime", "Until");
+      if (!date && (start || end)) throw new Invalid("Pick a day before a time.");
+      if (start && end && end <= start) throw new Invalid("Until has to be after From.");
+      task.plan = { date, start: date ? start : null, end: date && start ? end : null };
+    }
+    return task;
   });
 }
 

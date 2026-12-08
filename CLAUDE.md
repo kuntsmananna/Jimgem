@@ -1888,6 +1888,48 @@ Settings → Team.
   (`ReconcileResult.listed` / `withToken`), the fact that says whether the
   strict match can work at all.
 
+### v0.106 — the week plan
+
+**Run `scripts/migrate-043-task-plan.sql` before shipping** (three nullable
+columns and an index on `tasks`). Until it is run the page still draws the
+orders and events, and the to-do list works as before, but **adding a task
+to the plan fails** — the write names columns that do not exist yet.
+
+- **`/week`** (`week/page.tsx`, `components/week/WeekPlanClient.tsx`) is a
+  diary of one week, **Sunday to Saturday**, for **everyone** — `week` is in
+  `STAFF_SEGMENTS`, and nothing on it is money (an order is its customer,
+  units and place; the staff team list goes through `redactStaff`). `?week=`
+  is any day of the week to show; without it, Israel's today (asked for
+  `Asia/Jerusalem`, since the server runs in UTC).
+- **What a day carries is decided in `weekPlan.ts`** (pure, tested):
+  an order at its `event_time` for `PLAN_EVENT_MINUTES` (the calendar
+  sync's three hours), a second entry for the van at `delivery_time` where
+  the order has a delivery, each sale event from–until (an end before the
+  start runs past midnight), and the tasks somebody put on that day. A quote
+  or a draft event is dashed. Anything with no time is the day's **All day**
+  row, never a guessed hour. `placeTimed` lays overlaps side by side in
+  lanes, as a calendar does; `gridHours` shows 08:00–22:00, widened to
+  whatever that week needs.
+- **Tasks are the only thing made here**, and they are ordinary to-do-list
+  rows: `tasks.plan_date`, `start_time`, `end_time`. A planned task is on
+  the Dashboard's list too, and ticked off from either. The to-do list's
+  saves **leave a planned day alone** — `parseTaskInput` reads the plan only
+  when the body carries `planDate`, and `updateTask` writes those columns
+  only then. A time needs a day; Until must be after From; no Until is an
+  hour.
+- **Laptop**: seven columns under an hour scale, today tinted, an empty hour
+  clicked adds a task at that half hour. **Phone**: a strip of the seven
+  days (a dot where a day has something) and that day's agenda, Add as the
+  floating button. An order opens `/orders?order=`, an event its setup for
+  an admin.
+- **Nav**: a **Week** pill after Orders (admins and staff), Week plan in
+  the More sheet, and a Week cell in a staff account's bottom bar. The row
+  held one line at 1024 only by giving more below **1150px**: pills at
+  `px-1.5` and 13px, tighter gaps, and the VAT switch reading "incl." /
+  "excl." (the word VAT is `md:max-[1150px]:hidden`; the phone's More sheet
+  keeps it). Measured to fit at 1024, 1100, 1151, 1200 and 1279.
+- Announced to everyone (`v0.106.0-week-plan`, art `week-plan`).
+
 ## Data-fetching conventions
 
 - Server Components fetch DB data directly at render time (via
