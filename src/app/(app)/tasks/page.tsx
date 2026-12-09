@@ -22,7 +22,7 @@ export default async function TasksPage() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <TaskList tasks={tasks} staff={isAdmin(role) ? staff : redactStaff(staff)} />
+      <TaskList tasks={tasks.filter((task) => !task.planDate)} staff={isAdmin(role) ? staff : redactStaff(staff)} />
     </div>
   );
 }

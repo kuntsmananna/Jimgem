@@ -1911,8 +1911,9 @@ to the plan fails** — the write names columns that do not exist yet.
   lanes, as a calendar does; `gridHours` shows 08:00–22:00, widened to
   whatever that week needs.
 - **Tasks are the only thing made here**, and they are ordinary to-do-list
-  rows: `tasks.plan_date`, `start_time`, `end_time`. A planned task is on
-  the Dashboard's list too, and ticked off from either. The to-do list's
+  rows: `tasks.plan_date`, `start_time`, `end_time`. A planned task is
+  **not** on the Dashboard's list or `/tasks` (v0.106.6, the owner's call —
+  those pages filter out any task with a `planDate`); it lives on the plan. The to-do list's
   saves **leave a planned day alone** — `parseTaskInput` reads the plan only
   when the body carries `planDate`, and `updateTask` writes those columns
   only then. A time needs a day; Until must be after From; no Until is an

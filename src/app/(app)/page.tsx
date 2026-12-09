@@ -96,7 +96,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
         colorBase: f.colorBase,
       }))}
       flavorLines={flavorLines}
-      tasks={tasks}
+      // Planned tasks belong to the week plan, not the to-do list (v0.106.6).
+      tasks={tasks.filter((task) => !task.planDate)}
       staff={staff}
       owing={owing}
       events={events}
