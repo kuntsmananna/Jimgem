@@ -57,6 +57,8 @@ export const config = {
      * - /api/backup/cron, which is called by the schedule rather than by a
      *   person: it has no session to present, and carries the cron secret
      *   instead — the route refuses to run without it.
+     * - /api/orders/intake: the website's server posts a paid order here with
+     *   a shared secret (ORDER_INTAKE_SECRET), not a session; refuses without it.
      * - /privacy (v0.97.1): the privacy policy Google requires before an
      *   OAuth app can be published, which reviewers and anyone on the
      *   consent screen must be able to read without an account.
@@ -98,6 +100,6 @@ export const config = {
      * new *kind* of asset does. The trade is Next's own — `public/` is
      * public, so nothing secret goes in it.
      */
-    "/((?!login|privacy|pay/|shop/|api/backup/cron|api/auth/google|_next|[^?]*\\.(?:png|jpe?g|gif|svg|ico|webp|avif|webmanifest|txt|xml|pdf|css|woff2?|ttf|otf|mp4|webm)$).*)",
+    "/((?!login|privacy|pay/|shop/|api/backup/cron|api/orders/intake|api/auth/google|_next|[^?]*\\.(?:png|jpe?g|gif|svg|ico|webp|avif|webmanifest|txt|xml|pdf|css|woff2?|ttf|otf|mp4|webm)$).*)",
   ],
 };

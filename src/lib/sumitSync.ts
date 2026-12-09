@@ -2,6 +2,7 @@ import { getDb } from "./db";
 import { getClients, setSumitCustomerId } from "./clients";
 import { normalizeClientName } from "./clientName";
 import { flushSumitCalls, remainingSumitCalls, sumitCallsUsed } from "./sumitBudget";
+import { importSumitExpenses, type SumitExpenseImport } from "./sumitExpenses";
 import {
   documentBucket,
   documentTypeName,
@@ -49,6 +50,8 @@ export interface SumitSyncResult {
    */
   detailsFailed: number;
   clientsLinked: number;
+  /** What booking the mirrored expense documents as expenses did (sumitExpenses.ts). */
+  expenses: SumitExpenseImport;
   callsUsed: number;
   from: string;
   to: string;
@@ -162,7 +165,8 @@ export async function syncSumitDocuments(options: { windowDays?: number } = {}):
   }
 
   await upsertDocuments(rows);
-  await flushSumitCalls();
+  // Both only touch our own database, so they run together; the import reports its own failures.
+  const [, expenses] = await Promise.all([flushSumitCalls(), importSumitExpenses()]);
 
   return {
     documents: rows.length,
@@ -170,6 +174,7 @@ export async function syncSumitDocuments(options: { windowDays?: number } = {}):
     detailsDeferred,
     detailsFailed,
     clientsLinked,
+    expenses,
     /*
      * Measured, not counted up by hand. The meter already records every
      * call this run made — every page of the listing, and every

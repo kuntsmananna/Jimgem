@@ -514,6 +514,12 @@ ALTER TABLE expenses ADD COLUMN IF NOT EXISTS vat_rate NUMERIC(5, 2) NOT NULL DE
 -- and were one field for as long as there was only one of them.
 ALTER TABLE expenses ADD COLUMN IF NOT EXISTS business TEXT;
 
+-- The SUMIT supplier document an expense was made from (migration 043, word
+-- for word). The index covers deleted rows too, so a deleted import is not
+-- booked again.
+ALTER TABLE expenses ADD COLUMN IF NOT EXISTS sumit_document_id BIGINT;
+CREATE UNIQUE INDEX IF NOT EXISTS expenses_sumit_document_idx ON expenses (sumit_document_id) WHERE sumit_document_id IS NOT NULL;
+
 -- When the row last changed, so a save can tell whether it is writing over
 -- someone else's edit. Two people work this dashboard and a save writes the
 -- whole row, so without this the later save silently wins -- see
