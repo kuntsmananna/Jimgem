@@ -83,6 +83,41 @@ export function WeekPlanClient({
   };
   const addAt = (date: string, start = "") => setDraft({ task: null, date, start });
 
+  // A task dragged to another day (v0.106.5) moves there at once, before
+  // the server has answered: the moves are kept against the entries they
+  // were made on, so the next refresh — which carries them — replaces them.
+  const [moves, setMoves] = useState<{ base: typeof entries; to: Record<string, string> }>({ base: entries, to: {} });
+  const liveMoves = useMemo(() => (moves.base === entries ? moves.to : {}), [moves, entries]);
+  const shownEntries = useMemo(() => applyMoves(entries, liveMoves), [entries, liveMoves]);
+
+  const moveTask = async (entry: PlanEntry, date: string) => {
+    const task = taskByKey.get(entry.refId);
+    if (!task || entry.date === date) return;
+    setMoves({ base: entries, to: { ...liveMoves, [entry.key]: date } });
+    const { error } = await sendWrite("task", `/api/tasks/${task.key}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: task.title,
+        staffId: task.staffId,
+        done: Boolean(task.doneAt),
+        planDate: date,
+        startTime: task.startTime ?? null,
+        endTime: task.startTime ? (task.endTime ?? null) : null,
+      }),
+    });
+    if (error) {
+      notify(error);
+      setMoves((m) => {
+        const to = { ...m.to };
+        delete to[entry.key];
+        return { ...m, to };
+      });
+      return;
+    }
+    router.refresh();
+  };
+
   const thisWeek = days.includes(today);
   const range = `${DAY_MONTH.format(asDate(days[0]))} – ${DAY_MONTH.format(asDate(days[6]))}`;
 
@@ -140,19 +175,20 @@ export function WeekPlanClient({
       <div className="max-md:hidden">
         <WeekGrid
           days={days}
-          entries={entries}
+          entries={shownEntries}
           today={today}
           hours={hours}
           onHours={editHours}
           onOpen={openEntry}
           onAdd={addAt}
+          onMove={moveTask}
         />
       </div>
       <div className="md:hidden">
-        <DayStrip days={days} entries={entries} today={today} picked={shownDay} onPick={setPicked} />
+        <DayStrip days={days} entries={shownEntries} today={today} picked={shownDay} onPick={setPicked} />
         <Agenda
           day={shownDay}
-          entries={entries[shownDay] ?? []}
+          entries={shownEntries[shownDay] ?? []}
           today={today}
           hours={hours[shownDay] ?? null}
           onHours={editHours}
@@ -206,6 +242,33 @@ function Legend() {
 }
 
 /** Where an entry leads: its order, its event's setup for an admin, or nowhere (a task opens its form). */
+/** The days' entries with the dragged tasks moved, each day's tasks in plan order. */
+function applyMoves(entries: Record<string, PlanEntry[]>, to: Record<string, string>): Record<string, PlanEntry[]> {
+  const moved = Object.keys(to);
+  if (!moved.length) return entries;
+  const out: Record<string, PlanEntry[]> = {};
+  const carried: PlanEntry[] = [];
+  for (const [day, list] of Object.entries(entries)) {
+    out[day] = list.filter((e) => {
+      if (to[e.key] && to[e.key] !== day) {
+        carried.push({ ...e, date: to[e.key] });
+        return false;
+      }
+      return true;
+    });
+  }
+  for (const e of carried) {
+    const list = (out[e.date] ??= []);
+    list.push(e);
+    const rest = list.filter((x) => x.kind !== "task");
+    const tasks = list
+      .filter((x) => x.kind === "task")
+      .sort((a, b) => (a.start ?? -1) - (b.start ?? -1) || Number(a.refId) - Number(b.refId));
+    out[e.date] = [...rest, ...tasks];
+  }
+  return out;
+}
+
 function useEntryHref() {
   const admin = useIsAdmin();
   return (entry: PlanEntry): string | null => {
@@ -282,6 +345,7 @@ function WeekGrid({
   onHours,
   onOpen,
   onAdd,
+  onMove,
 }: {
   days: string[];
   entries: Record<string, PlanEntry[]>;
@@ -290,7 +354,17 @@ function WeekGrid({
   onHours?: (day: string) => void;
   onOpen: (entry: PlanEntry) => void;
   onAdd: (date: string, start?: string) => void;
+  onMove: (entry: PlanEntry, date: string) => void;
 }) {
+  // Native drag and drop: a task is dragged by itself, a day takes it
+  // anywhere in its column. Orders, vans and events live elsewhere and
+  // are not draggable — their day is the order's date.
+  const [dragging, setDragging] = useState<PlanEntry | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const endDrag = () => {
+    setDragging(null);
+    setOver(null);
+  };
   return (
     <div className="grid grid-cols-7 overflow-hidden rounded-card border border-line bg-white/60">
       {days.map((day, i) => {
@@ -299,7 +373,23 @@ function WeekGrid({
         return (
           <div
             key={day}
-            className={`group flex min-w-0 flex-col ${i ? "border-l border-line" : ""} ${isToday ? "bg-accent/5" : ""}`}
+            onDragOver={(e) => {
+              if (!dragging) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              if (over !== day) setOver(day);
+            }}
+            onDragLeave={(e) => {
+              if (over === day && !e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (dragging) onMove(dragging, day);
+              endDrag();
+            }}
+            className={`group flex min-w-0 flex-col transition-colors ${i ? "border-l border-line" : ""} ${
+              over === day && dragging?.date !== day ? "bg-accent/15" : isToday ? "bg-accent/5" : ""
+            }`}
           >
             <div className="flex flex-col items-center gap-1.5 border-b border-line py-2.5">
               <span className="flex items-baseline gap-1.5">
@@ -320,7 +410,16 @@ function WeekGrid({
               {list.map((entry, at) => (
                 <li
                   key={entry.key}
-                  className={entry.kind === "task" && at > 0 && list[at - 1].kind !== "task" ? "mt-2" : ""}
+                  draggable={entry.kind === "task"}
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("text/plain", entry.title);
+                    setDragging(entry);
+                  }}
+                  onDragEnd={endDrag}
+                  className={`${entry.kind === "task" && at > 0 && list[at - 1].kind !== "task" ? "mt-2" : ""} ${
+                    entry.kind === "task" ? "cursor-grab active:cursor-grabbing" : ""
+                  } ${dragging?.key === entry.key ? "opacity-40" : ""}`}
                 >
                   <EntryShell
                     entry={entry}

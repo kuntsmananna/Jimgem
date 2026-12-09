@@ -1954,6 +1954,11 @@ and offers no "+ Hours" (`getPlanHours` answers `available: false`).
 - **Within a day the orders lead and the tasks follow**: `planWeek` sorts
   tasks after everything else, each half by time (untimed first), and
   tasks in the order they were written (their id), which is the plan's.
+- **A task is dragged to another day** (v0.106.5, laptop only — native
+  drag and drop; on a phone the task's own form changes its day). It moves
+  at once and the PATCH follows with the task's time, assignee and tick
+  unchanged; a failed save puts it back and says why. Orders, vans and
+  events are not draggable: their day is the order's or the event's own.
 
 ### v0.106 — expenses from SUMIT
 
