@@ -185,7 +185,8 @@ export function OrderMoneyRail({
               grows with the event rather than listing charges for things
               nobody asked for. */}
           {extras.map((extra) => (
-            <SheetRow key={extra.id} label={extra.label}>
+            <div key={extra.id}>
+            <SheetRow label={extra.label}>
               <PricedAmount
                 label={`${extra.label} cost`}
                 value={draft[extra.cost]}
@@ -197,6 +198,10 @@ export function OrderMoneyRail({
                 onTyped={() => setManual(extra.id, true)}
               />
             </SheetRow>
+            {extra.id === "display" && (
+              <DisplayItems draft={draft} rates={rates} />
+            )}
+            </div>
           ))}
 
           {/* Always shown, unlike the extras above it: a discount is not
@@ -308,6 +313,33 @@ export function OrderMoneyRail({
  * left out and counted beside the figure rather than guessed at (see
  * foodCost.ts). Nothing at all until a recipe exists.
  */
+/**
+ * Which display items the order carries, under the Display row: the row
+ * alone said what they cost together and not what they were.
+ */
+function DisplayItems({ draft, rates }: { draft: OrderInput; rates: Rates }) {
+  const byId = new Map(rates.displayOptions.map((o) => [o.id, o]));
+  const items = draft.displays.filter((d) => d.quantity > 0);
+  if (items.length === 0) return null;
+  return (
+    <ul className="-mt-1 mb-1 space-y-0.5 pl-3 text-xs text-cream/70 max-md:text-sm">
+      {items.map((d) => {
+        const option = byId.get(d.optionId);
+        return (
+          <li key={d.optionId} className="flex items-baseline gap-2">
+            <span className="min-w-0 flex-1 truncate">
+              {d.quantity} × {option?.name ?? "Display"}
+            </span>
+            {option && option.price > 0 && (
+              <span className="pr-2 tabular-nums">{currency(option.price * d.quantity)}</span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function FoodCostRows({ draft }: { draft: OrderInput }) {
   const costs = useFoodCosts();
   if (!costs || Object.keys(costs.unitCosts).length === 0) return null;
