@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { getDb, isMissingColumn, isMissingTable } from "./db";
+import { getDb, isMissingColumn, isMissingTable, NotFoundError } from "./db";
 import type { Role } from "./roles";
 import {
   ZERO_PRICES,
@@ -8,6 +8,16 @@ import {
   type Prices,
   type ProductionStage,
 } from "./orderTypes";
+
+/**
+ * The row an UPDATE matched, or a NotFoundError (v0.107) — `mapX(rows[0])`
+ * on an id that does not exist threw a TypeError the route reported as a
+ * 500, where the honest answer is a 404.
+ */
+function found<T>(rows: T[], what: string): T {
+  if (rows.length === 0) throw new NotFoundError(`No such ${what}.`);
+  return rows[0];
+}
 
 export interface Flavor {
   id: number;
@@ -171,7 +181,7 @@ export async function updateFlavor(
      WHERE id = $6 RETURNING *`,
     [input.name, input.colorGlow, input.colorBase, input.colorShadow, input.isAlcoholic, id],
   );
-  return mapFlavor(rows[0]);
+  return mapFlavor(found(rows, "flavour"));
 }
 
 /** Flavors archive, never hard-delete — existing orders/chips keep the original name and color. */
@@ -216,7 +226,7 @@ export async function updatePackageType(
     "UPDATE package_types SET name = $1, units_per_package = $2 WHERE id = $3 RETURNING *",
     [input.name, input.unitsPerPackage, id],
   );
-  return mapPackageType(rows[0]);
+  return mapPackageType(found(rows, "package type"));
 }
 
 /**
@@ -330,7 +340,7 @@ export async function updateContentPreset(id: number, input: ContentPresetInput)
      SELECT * FROM updated_preset`,
     [input.name, input.packageTypeId, id, input.price, ...toPresetFlavorArrays(input.flavors)],
   );
-  return { ...input, id: rows[0].id };
+  return { ...input, id: found(rows, "preset").id };
 }
 
 /** Presets archive rather than delete, for the same reason flavors do. */
@@ -409,7 +419,7 @@ export async function updateOrderType(
     `WITH old AS (
        SELECT name FROM order_types WHERE id = $3
      ), renamed AS (
-       UPDATE orders SET customer_type = $1
+       UPDATE orders SET customer_type = $1, updated_at = now()
        WHERE customer_type = (SELECT name FROM old) AND $1 <> (SELECT name FROM old)
        RETURNING 1
      )
@@ -418,7 +428,7 @@ export async function updateOrderType(
      RETURNING id, name, color, icon, archived_at`,
     [input.name, input.color, id, input.icon],
   );
-  return mapOrderType(rows[0]);
+  return mapOrderType(found(rows, "order type"));
 }
 
 /** Archived, not deleted: orders keep their text and simply lose the colour. */
@@ -447,7 +457,7 @@ export async function createPaymentMethod(name: string): Promise<PaymentMethod> 
 export async function updatePaymentMethod(id: number, name: string): Promise<PaymentMethod> {
   const db = getDb();
   const { rows } = await db.query<NamedRow>("UPDATE payment_methods SET name = $1 WHERE id = $2 RETURNING *", [name, id]);
-  return mapNamed(rows[0]);
+  return mapNamed(found(rows, "payment method"));
 }
 
 export async function getExpenseCategories(includeArchived = false): Promise<ExpenseCategory[]> {
@@ -471,7 +481,7 @@ export async function createExpenseCategory(name: string): Promise<ExpenseCatego
 export async function updateExpenseCategory(id: number, name: string): Promise<ExpenseCategory> {
   const db = getDb();
   const { rows } = await db.query<NamedRow>("UPDATE expense_categories SET name = $1 WHERE id = $2 RETURNING *", [name, id]);
-  return mapNamed(rows[0]);
+  return mapNamed(found(rows, "category"));
 }
 
 /**
@@ -579,7 +589,10 @@ export async function updateStaffRole(id: number, role: Role): Promise<StaffAcco
     `UPDATE staff SET role = $2
       WHERE id = $1
         AND ($2 = 'admin' OR EXISTS (
-              SELECT 1 FROM staff other WHERE other.role = 'admin' AND other.id <> $1))
+              -- FOR UPDATE (v0.107): two admins demoting each other at
+              -- once each read the other as an admin under READ COMMITTED;
+              -- locking the rows counted makes the second wait and recheck.
+              SELECT 1 FROM staff other WHERE other.role = 'admin' AND other.id <> $1 FOR UPDATE))
       RETURNING id, name, username, role`,
     [id, role],
   );
@@ -636,7 +649,8 @@ export async function updateStaffName(id: number, name: string): Promise<StaffAc
     "UPDATE staff SET name = $1 WHERE id = $2 RETURNING id, name, username, role",
     [name, id],
   );
-  return { id: rows[0].id, name: rows[0].name, username: rows[0].username, role: normalizeRole(rows[0].role) };
+  const r = found(rows, "staff account");
+  return { id: r.id, name: r.name, username: r.username, role: normalizeRole(r.role) };
 }
 
 /**
@@ -646,15 +660,29 @@ export async function updateStaffName(id: number, name: string): Promise<StaffAc
  * words; this fails loudly before the migration has run, which is right,
  * since there is nowhere to store the address yet.
  */
-export async function updateStaffEmail(id: number, email: string): Promise<StaffAccount> {
+export async function updateStaffEmail(
+  id: number,
+  email: string,
+): Promise<StaffAccount & { previousEmail: string | null }> {
   const db = getDb();
   const value = email.trim().toLowerCase() || null;
-  const { rows } = await db.query<StaffRow>(
-    "UPDATE staff SET email = $1 WHERE id = $2 RETURNING id, name, username, role, email",
+  // The address it replaced comes back too (v0.107), so the route can end
+  // the sessions of an account whose way in was taken away.
+  const { rows } = await db.query<StaffRow & { previous_email: string | null }>(
+    `WITH old AS (SELECT email FROM staff WHERE id = $2)
+     UPDATE staff SET email = $1 WHERE id = $2
+     RETURNING id, name, username, role, email, (SELECT email FROM old) AS previous_email`,
     [value, id],
   );
-  const r = rows[0];
-  return { id: r.id, name: r.name, username: r.username, role: normalizeRole(r.role), email: r.email ?? null };
+  const r = found(rows, "staff account");
+  return {
+    id: r.id,
+    name: r.name,
+    username: r.username,
+    role: normalizeRole(r.role),
+    email: r.email ?? null,
+    previousEmail: r.previous_email ?? null,
+  };
 }
 
 /**
@@ -770,7 +798,7 @@ export async function updateProductionStage(
      WHERE id = $5 RETURNING *`,
     [input.label, input.countsAsIncome, input.isFinal, input.color, id],
   );
-  return mapStage(rows[0]);
+  return mapStage(found(rows, "status"));
 }
 
 export async function archiveProductionStage(id: number): Promise<void> {
@@ -831,7 +859,7 @@ async function updatePricedOption(
     `UPDATE ${table} SET name = $1, price = $2 WHERE id = $3 RETURNING *`,
     [input.name, input.price, id],
   );
-  return mapPricedOption(rows[0]);
+  return mapPricedOption(found(rows, "option"));
 }
 
 /**
@@ -923,6 +951,11 @@ export async function getArchivedItems(): Promise<ArchivedItem[]> {
 }
 
 const TABLE_FOR_RESOURCE = new Map(ARCHIVED_SOURCES.map((s) => [s.resource, s.table]));
+
+/** Whether a name is one of the lists Archived can restore from. */
+export function isArchivedResource(resource: string): boolean {
+  return TABLE_FOR_RESOURCE.has(resource);
+}
 
 /** Puts an archived row back on its list. */
 export async function restoreArchived(resource: string, id: number): Promise<void> {

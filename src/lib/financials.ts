@@ -1,6 +1,7 @@
 import { getEventMonths } from "./eventStats";
 import { getOrders, orderMonth, orderUnits, type Order } from "./orders";
-import { isBooked, orderNet, orderTotal, stageMap, todayIso, vatOn, type VatMode } from "./orderTypes";
+import { isBooked, orderNet, orderTotal, stageMap, expenseVat, type VatMode } from "./orderTypes";
+import { israelTodayIso } from "./israelTime";
 import type { VatView } from "./vatView";
 import { getDb } from "./db";
 import { getPackageTypes, getExpenseCategories, getProductionStages } from "./settings";
@@ -185,6 +186,8 @@ interface DbExpenseForRollup {
   amount: number;
   /** The same with VAT taken out, per row — see getYearlyFinancials. */
   netAmount: number;
+  /** What left the account, VAT included even where it was added on top. */
+  grossAmount: number;
 }
 
 /** Dashboard-created expenses, grouped for folding into the Sheet's legacy monthly totals. */
@@ -217,7 +220,8 @@ async function getDbExpensesForRollup(): Promise<DbExpenseForRollup[]> {
         // Taken out per row, because a receipt from an unregistered
         // supplier carries no VAT and a month holding both has no single
         // divisor.
-        netAmount: vatOn(amount, row.vat_mode ?? "included", Number(row.vat_rate ?? 0)).net,
+        netAmount: expenseVat(amount, row.vat_mode ?? "included", Number(row.vat_rate ?? 0)).net,
+        grossAmount: expenseVat(amount, row.vat_mode ?? "included", Number(row.vat_rate ?? 0)).gross,
       };
     })
     .filter((row): row is DbExpenseForRollup => row !== null);
@@ -267,7 +271,7 @@ export interface YearlyFinancials {
  */
 export function reportYear(asked: string | string[] | undefined): number {
   const year = Number(asked);
-  return Number.isInteger(year) && year > 2000 ? year : Number(todayIso().slice(0, 4));
+  return Number.isInteger(year) && year > 2000 ? year : Number(israelTodayIso().slice(0, 4));
 }
 
 /** The calendar year an ISO date ("2026-08-14") falls in, or null. */
@@ -288,7 +292,7 @@ export function yearOf(date: string): number | null {
  */
 export async function getYearlyFinancials(
   vatView: VatView = "gross",
-  year: number = Number(todayIso().slice(0, 4)),
+  year: number = Number(israelTodayIso().slice(0, 4)),
 ): Promise<YearlyFinancials> {
   const net = vatView === "net";
   const [orders, dbExpenses, packageTypes, allEventMonths, stageRows] = await Promise.all([
@@ -326,7 +330,7 @@ export async function getYearlyFinancials(
       total: 0,
       byCategory: {},
     };
-    const amount = net ? dbExpense.netAmount : dbExpense.amount;
+    const amount = net ? dbExpense.netAmount : dbExpense.grossAmount;
     existing.total += amount;
     existing.byCategory[dbExpense.categoryName] =
       (existing.byCategory[dbExpense.categoryName] ?? 0) + amount;

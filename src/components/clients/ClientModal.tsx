@@ -92,7 +92,9 @@ export function ClientModal({
     const { error } = await sendWrite("client", client ? `/api/clients/${client.id}` : "/api/clients", {
       method: client ? "PATCH" : "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(draft),
+      // The version the card was opened on (v0.107): two people editing one
+      // client used to have the later save take the earlier one's edits.
+      body: JSON.stringify(client ? { ...draft, expectedUpdatedAt: client.updatedAt } : draft),
     });
     setBusy(false);
     if (error) {

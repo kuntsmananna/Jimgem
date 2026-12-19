@@ -428,18 +428,22 @@ export function setProductionStatusMany(
  * Already-deleted rows are excluded so the count is what this action did,
  * not how many ids were passed.
  */
-export function deleteOrdersMany(ids: number[]): Promise<number> {
+export function deleteOrdersMany(ids: number[], editor?: string): Promise<number> {
+  // Stamped like every other batch action (v0.107), and `updated_at` moves
+  // so a form left open on the order answers 409 rather than editing it.
   return affectedRows(
-    "UPDATE orders SET deleted_at = now() WHERE id = ANY($1) AND deleted_at IS NULL RETURNING id",
-    [ids],
+    `UPDATE orders SET deleted_at = now(), updated_at = now(), updated_by = $2
+      WHERE id = ANY($1) AND deleted_at IS NULL RETURNING id`,
+    [ids, editor ?? null],
   );
 }
 
 /** The other direction, for the Undo beside "3 orders deleted". */
-export function restoreOrdersMany(ids: number[]): Promise<number> {
+export function restoreOrdersMany(ids: number[], editor?: string): Promise<number> {
   return affectedRows(
-    "UPDATE orders SET deleted_at = NULL WHERE id = ANY($1) AND deleted_at IS NOT NULL RETURNING id",
-    [ids],
+    `UPDATE orders SET deleted_at = NULL, updated_at = now(), updated_by = $2
+      WHERE id = ANY($1) AND deleted_at IS NOT NULL RETURNING id`,
+    [ids, editor ?? null],
   );
 }
 
@@ -698,7 +702,7 @@ export async function deleteOrder(id: number): Promise<void> {
   await deleteOrdersMany([id]);
 }
 
-export async function duplicateOrder(id: number): Promise<Order> {
+export async function duplicateOrder(id: number, editor?: string): Promise<Order> {
   const db = getDb();
   const [{ rows: orderRows }, { rows: lineRows }, { rows: flavorRows }, { rows: displayRows }] =
     await Promise.all([
@@ -740,10 +744,13 @@ export async function duplicateOrder(id: number): Promise<Order> {
     discountIsPercent: source.discount_is_percent,
     vatMode: source.vat_mode ?? "included",
     vatRate: Number(source.vat_rate ?? 0),
-    deposit: Number(source.deposit),
-    paymentStatus: source.payment_status,
-    paymentMethodId: source.payment_method_id ?? null,
+    // A copy is a new booking (v0.107): nothing has been paid on it yet, or
+    // a duplicated paid order would read "Paid in full" with nothing owed
+    // and the due-soon reminder would never chase it.
+    deposit: 0,
+    paymentStatus: "unpaid",
+    paymentMethodId: null,
     productionStatus: source.production_status,
     notes: source.notes ?? "",
-  });
+  }, editor);
 }

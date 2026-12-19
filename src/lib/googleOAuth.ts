@@ -159,6 +159,9 @@ export interface GoogleTokens {
   refreshToken: string | null;
 }
 
+/** How long a call to Google may take before it is given up on (v0.107). */
+const GOOGLE_TIMEOUT_MS = 10_000;
+
 /**
  * The code exchange, server-to-server over TLS with the client secret —
  * which is what makes the answer trustworthy without verifying a token's
@@ -178,6 +181,7 @@ export async function exchangeCode(code: string, verifier: string, origin: strin
       grant_type: "authorization_code",
       code_verifier: verifier,
     }),
+    signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
   });
   if (!response.ok) {
     console.error("Google token exchange failed:", response.status);
@@ -196,7 +200,10 @@ export async function exchangeCode(code: string, verifier: string, origin: strin
  * account on a staff member's address and sign in as them.
  */
 export async function fetchIdentity(accessToken: string): Promise<GoogleIdentity | null> {
-  const response = await fetch(USERINFO_ENDPOINT, { headers: { Authorization: `Bearer ${accessToken}` } });
+  const response = await fetch(USERINFO_ENDPOINT, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
+  });
   if (!response.ok) {
     console.error("Google profile read failed:", response.status);
     return null;
@@ -238,6 +245,7 @@ export async function refreshAccessToken(refreshToken: string): Promise<string> 
       refresh_token: refreshToken,
       grant_type: "refresh_token",
     }),
+    signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
   });
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as { error?: string };
@@ -255,5 +263,6 @@ export async function revokeToken(token: string): Promise<void> {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ token }),
+    signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
   }).catch(() => undefined);
 }

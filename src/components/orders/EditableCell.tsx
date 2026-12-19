@@ -42,6 +42,13 @@ export function EditableCell({
   const [busy, setBusy] = useState(false);
 
   async function save(raw: string) {
+    // Leaving a cell untouched is not an edit (v0.107): it wrote the same
+    // value back, stamped "last edited" and could answer a stale-save 409
+    // for a change nobody made.
+    if (raw === editValue) {
+      setEditing(false);
+      return;
+    }
     setBusy(true);
     await onSave(raw);
     setBusy(false);

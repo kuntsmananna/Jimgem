@@ -18,17 +18,29 @@ export async function login(formData: FormData) {
     requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim() || requestHeaders.get("x-real-ip") || "unknown";
   const key = username.toLowerCase();
 
-  // Too many recent failures: refuse without checking the password at all
-  // — see loginThrottle.ts.
-  if (isThrottled(await recentFailures(key, ip))) {
+  // The attempt is written as a failure *before* the password is checked
+  // (v0.107), and the count read after it, so a burst of parallel requests
+  // cannot all pass the check before any of them is recorded. The count
+  // includes this attempt, hence the one taken off before comparing —
+  // the limits mean what they meant. A success is written beside it and
+  // is what resets the count (see loginThrottle.ts).
+  await recordAttempt(key, ip, false);
+  const failures = await recentFailures(key, ip);
+  if (
+    isThrottled({
+      nameAndAddress: failures.nameAndAddress - 1,
+      address: failures.address - 1,
+      name: failures.name - 1,
+    })
+  ) {
     redirect("/login?error=wait");
   }
 
   const account = await verifyCredentials(username, password);
-  await recordAttempt(key, ip, account !== null);
   if (!account) {
     redirect("/login?error=1");
   }
+  await recordAttempt(key, ip, true);
 
   await startSession(account);
 

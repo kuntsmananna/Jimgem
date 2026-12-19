@@ -95,7 +95,12 @@ export async function captureSnapshot(kind: "nightly" | "manual" = "nightly"): P
   const contents = await Promise.all(
     // The table name comes from information_schema, not from anything a
     // caller typed, and is quoted on the way in regardless.
-    wanted.map((table) => db.query(`SELECT * FROM "${table.replace(/"/g, '""')}"`)),
+    //
+    // `ORDER BY 1` (v0.107) — the first column, which is the key on every
+    // table here: a table read in physical order could put a monthly
+    // expense before the head of its series (`recurring_series` points at
+    // `expenses.id`), and the restore then failed on its own foreign key.
+    wanted.map((table) => db.query(`SELECT * FROM "${table.replace(/"/g, '""')}" ORDER BY 1`)),
   );
 
   const data: Record<string, unknown[]> = {};
@@ -110,10 +115,23 @@ export async function captureSnapshot(kind: "nightly" | "manual" = "nightly"): P
        FROM pg_constraint WHERE contype = 'f'`,
   );
 
+  // Each column's type (v0.107), so a restore can tell an INTEGER[] the
+  // driver handed back as a JS array from a JSONB column holding one —
+  // writing `events.seller_ids` back as jsonb failed every full restore.
+  const { rows: typeRows } = await db.query<{ table_name: string; column_name: string; udt_name: string }>(
+    `SELECT table_name, column_name, udt_name FROM information_schema.columns WHERE table_schema = 'public'`,
+  );
+  const columnTypes: Record<string, Record<string, string>> = {};
+  for (const row of typeRows) {
+    if (!(row.table_name in data)) continue;
+    (columnTypes[row.table_name] ??= {})[row.column_name] = row.udt_name;
+  }
+
   const document = JSON.stringify({
     takenAt: new Date().toISOString(),
     appVersion: APP_VERSION_LABEL,
     tableOrder: dependencyOrder(Object.keys(data), edges),
+    columnTypes,
     data,
   });
   const { rows } = await db.query<{ id: number; taken_at: string }>(

@@ -819,20 +819,37 @@ export const VAT_MODES: { id: VatMode; label: string; hint: string }[] = [
  * shekels and `net` is derived by subtraction, so the three always add up
  * on screen rather than being off by a rounding step.
  */
-export function vatOn(amount: number, mode: VatMode, rate: number): {
+export function vatOn(
+  amount: number,
+  mode: VatMode,
+  rate: number,
+  /**
+   * Places to round to: 0 (whole shekels) for an order, whose prices are
+   * whole; 2 for an expense (v0.107), where a ₪12.50 receipt rounded to
+   * whole shekels lost up to fifty agorot of VAT a row.
+   */
+  decimals = 0,
+): {
   net: number;
   vat: number;
   gross: number;
 } {
+  const scale = 10 ** decimals;
+  const round = (n: number) => Math.round(n * scale) / scale;
   const factor = 1 + rate / 100;
   if (mode === "exempt" || !rate) return { net: amount, vat: 0, gross: amount };
   if (mode === "added") {
-    const gross = Math.round(amount * factor);
-    return { net: amount, vat: gross - amount, gross };
+    const gross = round(amount * factor);
+    return { net: amount, vat: round(gross - amount), gross };
   }
   // Included: the amount is what the customer pays, VAT already inside.
-  const net = Math.round(amount / factor);
-  return { net, vat: amount - net, gross: amount };
+  const net = round(amount / factor);
+  return { net, vat: round(amount - net), gross: amount };
+}
+
+/** `vatOn` to the agora, for an expense — see its `decimals`. */
+export function expenseVat(amount: number, mode: VatMode, rate: number) {
+  return vatOn(amount, mode, rate, 2);
 }
 
 /**
@@ -1100,8 +1117,10 @@ export function formatOrderDate(isoDate: string): string {
   return parsed ? `${parsed.day}/${parsed.month}` : isoDate;
 }
 
-const WEEKDAY = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
-const WEEKDAY_LONG = new Intl.DateTimeFormat("en-GB", { weekday: "long" });
+// UTC, because `new Date("2026-12-03")` is midnight UTC: read in a zone
+// west of Greenwich it was the day before (v0.107).
+const WEEKDAY = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" });
+const WEEKDAY_LONG = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" });
 
 function weekdayWith(format: Intl.DateTimeFormat, isoDate: string): string {
   const parsed = new Date(isoDate);

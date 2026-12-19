@@ -80,11 +80,19 @@ export function Sheet({
     }
   }
 
+  const pressedVeil = useRef(false);
   return createPortal(
     <div
       className="motion-veil fixed inset-0 z-50 flex items-end bg-black/40"
+      // Closed only by a press that began on the veil too (v0.107): a
+      // text selection dragged out of a field and released here is not a
+      // request to throw the popup away.
+      onPointerDown={(e) => {
+        pressedVeil.current = e.target === e.currentTarget;
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && pressedVeil.current) onClose();
+        pressedVeil.current = false;
       }}
     >
       <div

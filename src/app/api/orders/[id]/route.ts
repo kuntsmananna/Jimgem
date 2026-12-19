@@ -3,7 +3,7 @@ import { scheduleCalendarSync } from "@/lib/calendarSync";
 import { StaleWriteError, updateOrder, updateOrderFields, getOrderMoney, type OrderInput } from "@/lib/orders";
 import { currentEditor } from "@/lib/editor";
 import { callerIsAdmin, refuseSignedOut } from "@/lib/guard";
-import { MONEY_FIELDS, movesPricedLines, withStoredMoney } from "@/lib/redact";
+import { MONEY_FIELDS, movesPricedLines, redactOrder, withStoredMoney } from "@/lib/redact";
 import { parseOrderInput, parseOrderPatch, parseRowId } from "@/lib/validate";
 import { badRequest, readJson } from "@/lib/requestBody";
 
@@ -48,14 +48,12 @@ type UpdateBody = { mode?: unknown; expectedUpdatedAt?: unknown };
 export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/orders/[id]">) {
   const refused = await refuseSignedOut();
   if (refused) return refused;
-  // Keep every connected Google Calendar in step — after the answer has
-  // gone, so the save is no slower (see calendarSync.ts).
-  scheduleCalendarSync(request.nextUrl.origin);
   const { id: rawId } = await ctx.params;
   const id = parseRowId(rawId);
   if (id === null) return badRequest("No such order.");
   const raw = await readJson(request);
   if (raw instanceof NextResponse) return raw;
+  if (!raw || typeof raw !== "object") return badRequest("Expected an order.");
   const body = raw as UpdateBody;
   // The version the caller opened, if it sent one — a string or nothing.
   const expectedUpdatedAt = typeof body.expectedUpdatedAt === "string" ? body.expectedUpdatedAt : undefined;
@@ -77,7 +75,13 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/orders
         }
         input = withStoredMoney(input, stored);
       }
-      return NextResponse.json(await updateOrder(id, input, expectedUpdatedAt, editor));
+      const saved = await updateOrder(id, input, expectedUpdatedAt, editor);
+      // Keep every connected Google Calendar in step — only once something
+      // was written, and after the answer has gone (see calendarSync.ts).
+      scheduleCalendarSync(request.nextUrl.origin);
+      // A staff save answers with the order as a staff tree may hold it:
+      // the stored money was merged back in above, and must not ride out.
+      return NextResponse.json(admin ? saved : redactOrder(saved));
     }
     if (body.mode === "patch") {
       if (!admin && MONEY_FIELDS.some((field) => field in body)) {
@@ -86,6 +90,7 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/orders
       const parsed = parseOrderPatch(body);
       if (!parsed.ok) return badRequest(parsed.error);
       await updateOrderFields(id, parsed.value, expectedUpdatedAt, editor);
+      scheduleCalendarSync(request.nextUrl.origin);
       return NextResponse.json({ ok: true });
     }
     return NextResponse.json({ error: 'Body needs a "mode" of "replace" or "patch".' }, { status: 400 });

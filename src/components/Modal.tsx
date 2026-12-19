@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, useId } from "react";
+import { createContext, useContext, useRef, useState, useId } from "react";
 import { createPortal } from "react-dom";
 import { useOverlayDismiss } from "./useOverlayDismiss";
 import { BAND_CLASS } from "./Pane";
@@ -92,14 +92,22 @@ export function Modal({
     : "";
   const phoneBody = wide ? "max-md:flex max-md:min-h-0 max-md:flex-1 max-md:flex-col" : "";
 
+  const pressedVeil = useRef(false);
   return createPortal(
     <div
       /* Full-bleed on a phone: the dialog *is* the screen there, so the
          veil has nothing to show around it and its padding would only
          make the form narrower. */
       className="motion-veil fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4 max-md:items-stretch max-md:p-0"
+      // Closed only by a press that began on the veil too (v0.107): a
+      // text selection dragged out of a field and released here is not a
+      // request to throw the popup away.
+      onPointerDown={(e) => {
+        pressedVeil.current = e.target === e.currentTarget;
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && pressedVeil.current) onClose();
+        pressedVeil.current = false;
       }}
     >
       <div

@@ -16,16 +16,15 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   const refusal = await refuseNonAdmin();
   if (refusal) return refusal;
-  // Keep every connected Google Calendar in step — after the answer has
-  // gone, so the save is no slower (see calendarSync.ts).
-  scheduleCalendarSync(request.nextUrl.origin);
-
   const body = await readJson(request);
   if (body instanceof NextResponse) return body;
   const parsed = parseOrderInput(body);
   if (!parsed.ok) return badRequest(parsed.error);
   try {
     const order = await createOrder(parsed.value, await currentEditor());
+    // Keep every connected Google Calendar in step — after the answer has
+    // gone, so the save is no slower (see calendarSync.ts).
+    scheduleCalendarSync(request.nextUrl.origin);
     return NextResponse.json(order, { status: 201 });
   } catch (error) {
     console.error("Failed to create order:", error);

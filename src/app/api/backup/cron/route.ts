@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { captureSnapshot } from "@/lib/backup";
 import { rollForwardRecurring } from "@/lib/recurringExpenses";
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
       { status: 503 },
     );
   }
-  if (request.headers.get("authorization") !== `Bearer ${secret}`) {
+  if (!sameSecret(request.headers.get("authorization") ?? "", `Bearer ${secret}`)) {
     return NextResponse.json({ error: "Not authorized." }, { status: 401 });
   }
 
@@ -45,6 +46,11 @@ export async function GET(request: NextRequest) {
   // worth seeing in the cron's own log, and it is not a reason to skip the
   // backup that runs after it.
   const recurring = await attempt(rollForwardRecurring, "Roll-forward failed.");
+
+  // The backup comes right after the roll-forward (v0.107): before Google and
+  // SUMIT, which each wait on another service and could run the function
+  // out of time with the night's snapshot still not taken.
+  const snapshot = await attempt(() => captureSnapshot("nightly"), "Snapshot failed.");
 
   // The calendars' net (v0.97): every save already syncs, but a save whose
   // sync was cut short, or Google being down for a minute, is caught up
@@ -54,10 +60,6 @@ export async function GET(request: NextRequest) {
   // Payment links whose customer paid and never came back to say so
   // (v0.99): one SUMIT call when any link is open, none otherwise.
   const payments = await attempt(reconcileOpenLinks, "Payment check failed.");
-
-  // The backup comes before anything that spends SUMIT calls or could run
-  // long, so a slow SUMIT never costs the night's snapshot.
-  const snapshot = await attempt(() => captureSnapshot("nightly"), "Snapshot failed.");
 
   // SUMIT's documents into our mirror and, from there, supplier documents
   // into the Expenses ledger (v0.106). A sync spends metered calls, so it runs
@@ -78,4 +80,11 @@ async function attempt<T extends object>(job: () => Promise<T>, failed: string):
   } catch (error) {
     return { error: error instanceof Error ? error.message : failed };
   }
+}
+
+/** A constant-time comparison, so the secret cannot be guessed a byte at a time from timings. */
+function sameSecret(given: string, expected: string): boolean {
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
 }

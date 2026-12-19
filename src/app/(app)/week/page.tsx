@@ -8,13 +8,14 @@ import { isAdmin } from "@/lib/roles";
 import { redactStaff } from "@/lib/redact";
 import { isBooked, orderUnits } from "@/lib/orderTypes";
 import { addDays, planWeek, weekDays, weekStart } from "@/lib/weekPlan";
+import { israelTodayIso } from "@/lib/israelTime";
 import { WeekPlanClient } from "@/components/week/WeekPlanClient";
 
 export const dynamic = "force-dynamic";
 
 /** Today in Israel — the server runs in another zone, so the clock is asked for Jerusalem's date. */
 function israelToday(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date());
+  return israelTodayIso();
 }
 
 /**

@@ -14,6 +14,18 @@ describe("dealSaving", () => {
     expect(dealSaving([mix(2)], deal({}))).toBe(0);
   });
 
+  it("bundles only while a bundle is cheaper than its boxes", () => {
+    const dear = (qty: number): BasketLine => ({ presetId: 4, qty, unitPrice: 50 });
+    const cheap = (qty: number): BasketLine => ({ presetId: 5, qty, unitPrice: 20 });
+    const thirty = (qty: number): BasketLine => ({ presetId: 6, qty, unitPrice: 30 });
+    // 3×50 bundled saves 50; bundling 3×20 at 100 would cost 40 more.
+    expect(dealSaving([dear(3), cheap(3)], deal({}))).toBe(50);
+    // 2×50 at 90 saves 10; the 2×30 pair is left at list price.
+    expect(dealSaving([dear(2), thirty(2)], deal({ minQty: 2, price: 90 }))).toBe(10);
+    // Never negative, even when no bundle is worth it.
+    expect(dealSaving([cheap(6)], deal({}))).toBe(0);
+  });
+
   it("only counts the products a deal names", () => {
     expect(dealSaving([mix(2), party(1)], deal({ presetIds: [1, 2] }))).toBe(0);
   });

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTodayIso } from "@/components/useToday";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   formatOrderDate,
@@ -12,7 +13,6 @@ import {
   orderUnits,
   orderWeekdayLong,
   stillDue,
-  todayIso,
   unitsPerPackageMap,
   type Order,
   type OrderInput,
@@ -156,7 +156,7 @@ export function OrdersTable({
     .map((type) => ({ value: type.name, label: type.name }));
   const allSelected = orders.length > 0 && orders.every((o) => selectedKeys.has(o.key));
   const someSelected = selectedKeys.size > 0;
-  const today = todayIso();
+  const today = useTodayIso();
   // Desktop-only by construction: the phone renders `OrdersMobileList`
   // instead and this table is never on screen there.
   /*

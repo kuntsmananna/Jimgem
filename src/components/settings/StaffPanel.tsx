@@ -233,6 +233,7 @@ export function StaffPanel({ items }: { items: StaffAccount[] }) {
                 <input
                   type="text"
                   placeholder="New password (8+ chars)"
+                  autoComplete="new-password"
                   autoFocus
                   className="min-w-0 flex-1 rounded-lg border border-line px-2 py-1 text-sm max-md:py-2"
                   value={newPassword}
@@ -340,6 +341,7 @@ function NewAccount({
           className={field}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
+          autoComplete="new-password"
           placeholder="8 characters or more"
         />
       </label>

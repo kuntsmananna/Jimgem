@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { getDb, isMissingTable, reportMissingTable } from "./db";
 
 /**
@@ -175,11 +176,34 @@ export async function assertWithinSumitBudget(): Promise<void> {
  * so it holds across serverless instances; a busy stall is a few customers
  * a minute at most, two calls each.
  */
-export const PUBLIC_SUMIT_CALLS_PER_HOUR = 60;
+export const PUBLIC_SUMIT_CALLS_PER_HOUR = 40;
+
+/**
+ * And a month's worth (v0.107). The hourly ceiling alone let a script spend
+ * the whole month's budget in about four hours, after which every card
+ * payment — the register's and every payment link an admin sends — was
+ * refused until the 1st. Public pages may spend this many of the month's
+ * calls and no more, so the rest is always there for the people working.
+ */
+export const PUBLIC_SUMIT_CALLS_PER_MONTH = 100;
+
+/**
+ * Marks the SUMIT calls a public page starts, so they are counted apart
+ * from the admin's and the register's — before v0.107 the hourly count
+ * read every call, and a "Sync everything" during an event shut the
+ * customers' Pay button for an hour. Tagged on the logged endpoint, so it
+ * needs no migration.
+ */
+const publicCaller = new AsyncLocalStorage<true>();
+const PUBLIC_TAG = " [public]";
+
+export function asPublicSumitCaller<T>(run: () => Promise<T>): Promise<T> {
+  return publicCaller.run(true, run);
+}
 
 export class SumitBusyError extends Error {
   constructor() {
-    super("Too many payment pages were opened in the last hour. Try again shortly.");
+    super("Too many payment pages were opened recently. Pay at the stall, or try again shortly.");
     this.name = "SumitBusyError";
   }
 }
@@ -187,10 +211,15 @@ export class SumitBusyError extends Error {
 /** Refuses a call a public page is about to make when the last hour already had its share. */
 export async function assertPublicSumitAllowance(): Promise<void> {
   try {
-    const { rows } = await getDb().query<{ n: string }>(
-      "SELECT count(*) AS n FROM sumit_api_calls WHERE called_at > now() - interval '1 hour'",
+    const { rows } = await getDb().query<{ hour: string; month: string }>(
+      `SELECT count(*) FILTER (WHERE called_at > now() - interval '1 hour') AS hour,
+              count(*) AS month
+         FROM sumit_api_calls
+        WHERE endpoint LIKE $1 AND called_at >= date_trunc('month', now())`,
+      [`%${PUBLIC_TAG}`],
     );
-    if (Number(rows[0]?.n ?? 0) >= PUBLIC_SUMIT_CALLS_PER_HOUR) throw new SumitBusyError();
+    if (Number(rows[0]?.hour ?? 0) >= PUBLIC_SUMIT_CALLS_PER_HOUR) throw new SumitBusyError();
+    if (Number(rows[0]?.month ?? 0) >= PUBLIC_SUMIT_CALLS_PER_MONTH) throw new SumitBusyError();
   } catch (error) {
     // No log table, nothing to count by — the monthly gate says the same.
     if (isMissingTable(error, "sumit_api_calls")) return;
@@ -223,7 +252,7 @@ export function recordSumitCall(endpoint: string, ok: boolean, error?: string): 
 
   const write = getDb()
     .query("INSERT INTO sumit_api_calls (endpoint, ok, error) VALUES ($1, $2, $3)", [
-      endpoint,
+      publicCaller.getStore() ? `${endpoint}${PUBLIC_TAG}` : endpoint,
       ok,
       error?.slice(0, 500) ?? null,
     ])

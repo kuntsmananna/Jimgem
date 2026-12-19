@@ -1,7 +1,7 @@
 import { getDb } from "./db";
 import { MONTH_NAMES_EN } from "./financials";
 import { getExpenseCategories, getPaymentMethods, getStaff } from "./settings";
-import { vatOn, type VatMode } from "./orderTypes";
+import { expenseVat, type VatMode } from "./orderTypes";
 import { bind, StaleWriteError } from "./orders";
 import { isoStamp } from "./stamp";
 
@@ -43,6 +43,8 @@ export interface Expense {
   vatRate: number;
   /** What the expense cost the business with VAT taken out of it. */
   netAmount: number;
+  /** What was paid, VAT included — `amount` unless VAT was added on top. */
+  grossAmount: number;
   /** True when `note` is a best-effort, unverified match from a Sheet comment — see financials.ts's SheetExpenseItem. */
   noteUnverified: boolean;
   /**
@@ -130,7 +132,10 @@ function mapExpense(
     vatRate: Number(row.vat_rate ?? 0),
     // Recorded amounts are what was actually paid, so the mode says how
     // to take VAT back out rather than how to add it on.
-    netAmount: vatOn(Number(row.amount), row.vat_mode ?? "included", Number(row.vat_rate ?? 0)).net,
+    netAmount: expenseVat(Number(row.amount), row.vat_mode ?? "included", Number(row.vat_rate ?? 0)).net,
+    // What left the account: for a price written before VAT ("added") the
+    // amount is the net one, and the gross side used to read it as paid.
+    grossAmount: expenseVat(Number(row.amount), row.vat_mode ?? "included", Number(row.vat_rate ?? 0)).gross,
     noteUnverified: false,
     recurring: row.recurring ?? false,
     recurringSeries: row.recurring_series ?? null,
@@ -256,7 +261,7 @@ export async function updateExpense(
     `UPDATE expenses SET date = $1, category_id = $2, amount = $3, payment_method_id = $4, staff_id = $5,
             business = $6, note = $7, vat_mode = $8, vat_rate = $9, recurring = $10, updated_at = now(),
             updated_by = ${editorAt}
-     WHERE id = $11${fresh}
+     WHERE id = $11 AND deleted_at IS NULL${fresh}
      RETURNING *`,
     values,
   );
@@ -273,15 +278,25 @@ export async function updateExpense(
  * Puts the expense aside rather than destroying it: the row keeps its id,
  * so restoring it brings back the same expense — see migration 024.
  */
-export async function deleteExpense(id: number): Promise<void> {
+export async function deleteExpense(id: number, editor?: string): Promise<boolean> {
   const db = getDb();
-  await db.query("UPDATE expenses SET deleted_at = now() WHERE id = $1", [id]);
+  // The version moves too, so a form left open on it answers 409 rather
+  // than writing to a row nobody can see (v0.107).
+  const { rows } = await db.query(
+    "UPDATE expenses SET deleted_at = now(), updated_at = now(), updated_by = COALESCE($2, updated_by) WHERE id = $1 AND deleted_at IS NULL RETURNING id",
+    [id, editor ?? null],
+  );
+  return rows.length > 0;
 }
 
 /** The other direction, for the Undo beside "Expense deleted". */
-export async function restoreExpense(id: number): Promise<void> {
+export async function restoreExpense(id: number, editor?: string): Promise<boolean> {
   const db = getDb();
-  await db.query("UPDATE expenses SET deleted_at = NULL WHERE id = $1", [id]);
+  const { rows } = await db.query(
+    "UPDATE expenses SET deleted_at = NULL, updated_at = now(), updated_by = COALESCE($2, updated_by) WHERE id = $1 AND deleted_at IS NOT NULL RETURNING id",
+    [id, editor ?? null],
+  );
+  return rows.length > 0;
 }
 
 export interface ExpensePeriod {

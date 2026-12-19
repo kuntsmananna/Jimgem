@@ -1,6 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
-import { deleteArchived, restoreArchived } from "@/lib/settings";
+import { deleteArchived, isArchivedResource, restoreArchived } from "@/lib/settings";
 import { refuseNonAdmin } from "@/lib/guard";
+import { parseRowId } from "@/lib/validate";
+import { badRequest, readJson } from "@/lib/requestBody";
+
+/** The row named by a body, or a 400 saying what was wrong with it (v0.107). */
+async function target(request: NextRequest): Promise<{ resource: string; id: number } | NextResponse> {
+  const raw = await readJson(request);
+  if (raw instanceof NextResponse) return raw;
+  const body = (raw ?? {}) as { resource?: unknown; id?: unknown };
+  if (typeof body.resource !== "string" || !isArchivedResource(body.resource)) return badRequest("No such list.");
+  const id = parseRowId(String(body.id ?? ""));
+  if (id === null) return badRequest("No such row.");
+  return { resource: body.resource, id };
+}
 
 export const runtime = "nodejs";
 
@@ -8,9 +21,10 @@ export const runtime = "nodejs";
 export async function PATCH(request: NextRequest) {
   const refused = await refuseNonAdmin();
   if (refused) return refused;
-  const body = await request.json();
+  const body = await target(request);
+  if (body instanceof NextResponse) return body;
   try {
-    await restoreArchived(body.resource, Number(body.id));
+    await restoreArchived(body.resource, body.id);
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("Failed to restore:", error);
@@ -28,9 +42,10 @@ export async function PATCH(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const refused = await refuseNonAdmin();
   if (refused) return refused;
-  const body = await request.json();
+  const body = await target(request);
+  if (body instanceof NextResponse) return body;
   try {
-    await deleteArchived(body.resource, Number(body.id));
+    await deleteArchived(body.resource, body.id);
     return NextResponse.json({ ok: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";

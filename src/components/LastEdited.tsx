@@ -1,3 +1,5 @@
+import { israelTodayIso, shiftIsoDay } from "@/lib/israelTime";
+
 /**
  * When this row last changed, and who changed it.
  *
@@ -57,18 +59,17 @@ export function whenText(at: string): string | null {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return null;
 
+  // Every day here is Israel's (v0.107): a Settings pane is drawn on a
+  // server running in UTC, which called a 01:00 edit "yesterday at 23:00".
   const time = CLOCK.format(date);
-  const today = new Date();
-  const sameDay = date.toDateString() === today.toDateString();
-  if (sameDay) return `today at ${time}`;
-
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) return `yesterday at ${time}`;
+  const day = israelTodayIso(date);
+  const today = israelTodayIso();
+  if (day === today) return `today at ${time}`;
+  if (day === shiftIsoDay(today, -1)) return `yesterday at ${time}`;
 
   // Past that, the date itself — with the year only when it isn't this
   // one, which is the same rule the rest of the app follows.
-  const sameYear = date.getFullYear() === today.getFullYear();
+  const sameYear = day.slice(0, 4) === today.slice(0, 4);
   return `${(sameYear ? DAY : DAY_WITH_YEAR).format(date)} at ${time}`;
 }
 
@@ -80,13 +81,15 @@ export function whenText(at: string): string | null {
 export function dayText(at: string): string | null {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return null;
-  return (date.getFullYear() === new Date().getFullYear() ? DAY : DAY_WITH_YEAR).format(date);
+  return (israelTodayIso(date).slice(0, 4) === israelTodayIso().slice(0, 4) ? DAY : DAY_WITH_YEAR).format(date);
 }
 
-const CLOCK = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
-const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+const ZONE = "Asia/Jerusalem";
+const CLOCK = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: ZONE });
+const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: ZONE });
 const DAY_WITH_YEAR = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
   year: "numeric",
+  timeZone: ZONE,
 });

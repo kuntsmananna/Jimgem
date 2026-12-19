@@ -22,10 +22,30 @@ import {
 import { refuseNonAdmin } from "@/lib/guard";
 import { archiveIngredient, updateIngredient } from "@/lib/ingredients";
 import { currentEditor } from "@/lib/editor";
-import { parseIngredientInput } from "@/lib/validate";
+import { NotFoundError } from "@/lib/db";
+import { badRequest, readJson } from "@/lib/requestBody";
+import { parseIngredientInput, parseRowId, parseSettingsInput, readArchive } from "@/lib/validate";
 
 export const runtime = "nodejs";
 
+const ARCHIVE: Record<string, (id: number) => Promise<void>> = {
+  flavors: archiveFlavor,
+  "package-types": archivePackageType,
+  "payment-methods": archivePaymentMethod,
+  "expense-categories": archiveExpenseCategory,
+  "order-types": archiveOrderType,
+  stages: archiveProductionStage,
+  displays: archiveDisplayOption,
+  deliveries: archiveDeliveryOption,
+  presets: archiveContentPreset,
+  ingredients: archiveIngredient,
+};
+
+/**
+ * Edits or archives one row of an owner's list. `{ archive: true }` is
+ * read strictly (v0.107) — `"false"` used to archive — and an edit goes
+ * through the same parser as an add.
+ */
 export async function PATCH(
   request: NextRequest,
   ctx: RouteContext<"/api/settings/[resource]/[id]">,
@@ -33,120 +53,50 @@ export async function PATCH(
   const refused = await refuseNonAdmin();
   if (refused) return refused;
   const { resource, id } = await ctx.params;
-  const numericId = Number(id);
-  const body = await request.json();
+  const numericId = parseRowId(id);
+  if (numericId === null) return badRequest("That isn't a row on the list.");
+  const body = await readJson(request);
+  if (body instanceof NextResponse) return body;
 
   try {
-    switch (resource) {
-      case "flavors": {
-        if (body.archive) {
-          await archiveFlavor(numericId);
-          return NextResponse.json({ ok: true });
-        }
-        const flavor = await updateFlavor(numericId, {
-          name: body.name,
-          colorGlow: body.colorGlow,
-          colorBase: body.colorBase,
-          colorShadow: body.colorShadow,
-          isAlcoholic: !!body.isAlcoholic,
-        });
-        return NextResponse.json(flavor);
-      }
-      case "package-types": {
-        if (body.archive) {
-          await archivePackageType(numericId);
-          return NextResponse.json({ ok: true });
-        }
-        const packageType = await updatePackageType(numericId, {
-          name: body.name,
-          unitsPerPackage: Number(body.unitsPerPackage),
-        });
-        return NextResponse.json(packageType);
-      }
-      case "payment-methods": {
-        if (body.archive) {
-          await archivePaymentMethod(numericId);
-          return NextResponse.json({ ok: true });
-        }
-        const method = await updatePaymentMethod(numericId, body.name);
-        return NextResponse.json(method);
-      }
-      case "expense-categories": {
-        if (body.archive) {
-          await archiveExpenseCategory(numericId);
-          return NextResponse.json({ ok: true });
-        }
-        const category = await updateExpenseCategory(numericId, body.name);
-        return NextResponse.json(category);
-      }
-      case "order-types": {
-        if (body.archive) {
-          await archiveOrderType(numericId);
-          return NextResponse.json({ ok: true });
-        }
-        const type = await updateOrderType(numericId, { name: body.name, color: body.color, icon: body.icon ?? null });
-        return NextResponse.json(type);
-      }
-      case "stages": {
-        if (body.archive) {
-          await archiveProductionStage(numericId);
-          return NextResponse.json({ ok: true });
-        }
-        const stage = await updateProductionStage(numericId, {
-          label: body.label,
-          color: body.color,
-          countsAsIncome: !!body.countsAsIncome,
-          isFinal: !!body.isFinal,
-        });
-        return NextResponse.json(stage);
-      }
+    const archive = readArchive(body);
+    if (archive === true) {
+      const run = Object.hasOwn(ARCHIVE, resource) ? ARCHIVE[resource] : undefined;
+      if (!run) return NextResponse.json({ error: `Unknown resource: ${resource}` }, { status: 404 });
+      await run(numericId);
+      return NextResponse.json({ ok: true });
+    }
+    if (resource === "ingredients") {
+      const parsed = parseIngredientInput(body);
+      if (!parsed.ok) return badRequest(parsed.error);
+      return NextResponse.json(await updateIngredient(numericId, parsed.value, await currentEditor()));
+    }
+    const parsed = parseSettingsInput(resource, body);
+    if (!parsed) return NextResponse.json({ error: `Unknown resource: ${resource}` }, { status: 404 });
+    if (!parsed.ok) return badRequest(parsed.error);
+    const input = parsed.value;
+    switch (input.resource) {
+      case "flavors":
+        return NextResponse.json(await updateFlavor(numericId, input.value));
+      case "package-types":
+        return NextResponse.json(await updatePackageType(numericId, input.value));
+      case "payment-methods":
+        return NextResponse.json(await updatePaymentMethod(numericId, input.value.name));
+      case "expense-categories":
+        return NextResponse.json(await updateExpenseCategory(numericId, input.value.name));
+      case "order-types":
+        return NextResponse.json(await updateOrderType(numericId, input.value));
+      case "stages":
+        return NextResponse.json(await updateProductionStage(numericId, input.value));
       case "displays":
-      case "deliveries": {
-        const displays = resource === "displays";
-        if (body.archive) {
-          await (displays ? archiveDisplayOption : archiveDeliveryOption)(numericId);
-          return NextResponse.json({ ok: true });
-        }
-        const option = await (displays ? updateDisplayOption : updateDeliveryOption)(numericId, {
-          name: body.name,
-          price: Number(body.price) || 0,
-        });
-        return NextResponse.json(option);
-      }
-      case "presets": {
-        if (body.archive) {
-          await archiveContentPreset(numericId);
-          return NextResponse.json({ ok: true });
-        }
-        const preset = await updateContentPreset(numericId, {
-          name: body.name,
-          packageTypeId: Number(body.packageTypeId),
-          price:
-            body.price === null || body.price === undefined || body.price === ""
-              ? null
-              : Number(body.price),
-          flavors: (body.flavors ?? []).map(
-            (f: { flavorId: number | string; share: number | string }) => ({
-              flavorId: Number(f.flavorId),
-              share: Number(f.share),
-            }),
-          ),
-        });
-        return NextResponse.json(preset);
-      }
-      case "ingredients": {
-        if (body.archive) {
-          await archiveIngredient(numericId);
-          return NextResponse.json({ ok: true });
-        }
-        const parsed = parseIngredientInput(body);
-        if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
-        return NextResponse.json(await updateIngredient(numericId, parsed.value, await currentEditor()));
-      }
-      default:
-        return NextResponse.json({ error: `Unknown resource: ${resource}` }, { status: 404 });
+        return NextResponse.json(await updateDisplayOption(numericId, input.value));
+      case "deliveries":
+        return NextResponse.json(await updateDeliveryOption(numericId, input.value));
+      case "presets":
+        return NextResponse.json(await updateContentPreset(numericId, input.value));
     }
   } catch (error) {
+    if (error instanceof NotFoundError) return NextResponse.json({ error: error.message }, { status: 404 });
     console.error(`Failed to update ${resource}/${id}:`, error);
     return NextResponse.json({ error: "Failed to update." }, { status: 500 });
   }

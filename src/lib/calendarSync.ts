@@ -97,6 +97,9 @@ async function google(accessToken: string, method: string, path: string, body?: 
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
+    // A hung request would hold a save's after() or the nightly run for
+    // as long as the platform allows (v0.107).
+    signal: AbortSignal.timeout(15_000),
   });
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
@@ -298,19 +298,44 @@ function ChargeScreen({
   }, [charging.payUrl]);
 
   // Our own database, every 2.5s — the return page and the checks write it.
+  // `onPaid` is read through a ref (v0.107): a fresh function each render
+  // restarted the timer every render, and two ticks in flight could both
+  // see "paid" and ring the sale up twice. It stops once the sale is
+  // settled either way, and skips a tick while the screen is hidden.
+  const onPaidRef = useRef(onPaid);
   useEffect(() => {
+    onPaidRef.current = onPaid;
+  });
+  useEffect(() => {
+    let live = true;
+    let busy = false;
     const timer = setInterval(async () => {
+      if (!live || busy || document.visibilityState === "hidden") return;
+      busy = true;
       try {
         const response = await fetch(`/api/event-sales/${charging.id}`);
-        if (!response.ok) return;
+        if (!response.ok || !live) return;
         const { status } = (await response.json()) as { status: string };
-        if (status === "paid") onPaid("card");
+        if (!live) return;
+        if (status === "paid") {
+          live = false;
+          clearInterval(timer);
+          onPaidRef.current("card");
+        } else if (status === "cancelled") {
+          live = false;
+          clearInterval(timer);
+        }
       } catch {
         // A dropped connection at a market is ordinary; the next tick retries.
+      } finally {
+        busy = false;
       }
     }, 2500);
-    return () => clearInterval(timer);
-  }, [charging.id, onPaid]);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [charging.id]);
 
   const settle = async (action: "cancel" | "cash") => {
     const { response, error } = await sendWrite("sale", `/api/event-sales/${charging.id}`, {

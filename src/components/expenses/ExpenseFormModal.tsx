@@ -10,12 +10,12 @@ import { sendWrite } from "@/components/saveError";
 import { Modal } from "@/components/Modal";
 import { useUndoable, useUndoShortcuts } from "@/components/useUndoable";
 import { Field, TextInput, SelectInput } from "@/components/Field";
-import { VAT_MODES, vatOn } from "@/lib/orderTypes";
+import { VAT_MODES, todayIso, vatOn } from "@/lib/orderTypes";
 import { JellyHop } from "@/components/JellyLoader";
 import { Segmented } from "@/components/orders/OrderSheet";
 
 const emptyDraft = (vatRate: number): ExpenseInput => ({
-  date: new Date().toISOString().slice(0, 10),
+  date: todayIso(),
   categoryId: 0,
   amount: 0,
   paymentMethodId: null,
@@ -101,6 +101,13 @@ export function ExpenseFormModal({
   );
   const draft = form.value;
   const setDraft = form.set;
+  // Closing over unsaved work asks first (v0.107), as the order form and
+  // the client card do — Escape used to throw a typed-in receipt away.
+  const [openedAs] = useState(() => JSON.stringify(draft));
+  const requestClose = () => {
+    if (JSON.stringify(draft) !== openedAs && !confirm("Discard this expense without saving?")) return;
+    onClose();
+  };
   useUndoShortcuts(form.undo, form.redo);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -158,7 +165,7 @@ export function ExpenseFormModal({
   }
 
   return (
-    <Modal title={isEdit ? "Edit expense" : "Add expense"} icon={<Receipt size={17} />} onClose={onClose}>
+    <Modal title={isEdit ? "Edit expense" : "Add expense"} icon={<Receipt size={17} />} onClose={requestClose}>
       <div className="fields-lit flex flex-col gap-3">
         {/* Amount first (v0.87): at the till it is the one thing on the
             receipt in front of you, and everything else can be decided
@@ -344,7 +351,7 @@ export function ExpenseFormModal({
           )}
           <span className="flex-1 max-md:basis-full" />
           <button
-            onClick={onClose}
+            onClick={requestClose}
             className="rounded-full border border-line px-4 py-1.5 text-xs font-semibold text-ink max-md:flex-1 max-md:py-2.5 max-md:text-sm"
           >
             Cancel

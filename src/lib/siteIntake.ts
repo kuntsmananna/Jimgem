@@ -88,6 +88,11 @@ export function customerName(o: Pick<SiteOrder, "first" | "last">): string {
   return `${o.first} ${o.last}`.trim();
 }
 
+/** A shekel amount a website order can carry: finite, not negative, not absurd. */
+function isAmount(value: number): boolean {
+  return Number.isFinite(value) && value >= 0 && value <= 10_000_000;
+}
+
 export function parseSiteOrder(body: unknown): SiteOrder | string {
   const b = (body ?? {}) as Record<string, unknown>;
   const str = (k: string) => (typeof b[k] === "string" ? (b[k] as string).trim() : "");
@@ -101,14 +106,15 @@ export function parseSiteOrder(body: unknown): SiteOrder | string {
   for (const raw of b.items as Record<string, unknown>[]) {
     const qty = Number(raw?.qty);
     const price = Number(raw?.price);
-    if (typeof raw?.id !== "string" || !Number.isInteger(qty) || qty < 1 || qty > 500 || !(price >= 0)) {
+    // Finite and bounded (v0.107): `!(x >= 0)` let Infinity through.
+    if (typeof raw?.id !== "string" || !Number.isInteger(qty) || qty < 1 || qty > 500 || !isAmount(price)) {
       return "an item is malformed.";
     }
     items.push({ id: raw.id, flavor: typeof raw.flavor === "string" ? raw.flavor.trim().toLowerCase().slice(0, 40) : "", name: String(raw.name ?? raw.id).slice(0, 120), qty, price });
   }
   const total = Number(b.total);
   const shipping = Number(b.shipping ?? 0);
-  if (!(total >= 0) || !(shipping >= 0)) return "total is malformed.";
+  if (!isAmount(total) || !isAmount(shipping)) return "total is malformed.";
   const first = str("first");
   if (!first && !str("last")) return "the customer's name is missing.";
   return {

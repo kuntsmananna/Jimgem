@@ -16,7 +16,7 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest) {
   const role = await currentRole();
   if (!role) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
-  const body = (await request.json().catch(() => ({}))) as { ids?: unknown };
+  const body = ((await request.json().catch(() => null)) ?? {}) as { ids?: unknown };
   const shown = Array.isArray(body.ids) && body.ids.every((id) => typeof id === "string") ? (body.ids as string[]) : [];
   const ids = dismissalFor(role, shown);
   if (!ids) {

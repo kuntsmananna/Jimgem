@@ -16,6 +16,7 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/expens
   if (id === null) return badRequest("No such expense.");
   const raw = await readJson(request);
   if (raw instanceof NextResponse) return raw;
+  if (!raw || typeof raw !== "object") return badRequest("Expected an expense.");
   const body = raw as {
     expectedUpdatedAt?: unknown;
     /** The other half of DELETE — see migration 024. */
@@ -23,7 +24,9 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/expens
   };
   try {
     if (body.restore === true) {
-      await restoreExpense(id);
+      if (!(await restoreExpense(id, await currentEditor()))) {
+        return NextResponse.json({ error: "There is nothing to restore." }, { status: 404 });
+      }
       return NextResponse.json({ id, restored: true });
     }
     const parsed = parseExpenseInput(body);
@@ -51,7 +54,7 @@ export async function DELETE(_request: NextRequest, ctx: RouteContext<"/api/expe
   const id = parseRowId((await ctx.params).id);
   if (id === null) return badRequest("No such expense.");
   try {
-    await deleteExpense(id);
+    await deleteExpense(id, await currentEditor());
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error(`Failed to delete expense ${id}:`, error);

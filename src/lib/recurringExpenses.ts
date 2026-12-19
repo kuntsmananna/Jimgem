@@ -1,5 +1,5 @@
 import { getDb, isMissingColumn } from "./db";
-import { vatOn, type VatMode } from "./orderTypes";
+import { expenseVat, type VatMode } from "./orderTypes";
 
 /**
  * An expense that repeats every month, and the job that carries it
@@ -270,7 +270,7 @@ export async function getRecurringSummary(): Promise<RecurringSummary> {
   const live = (await getSeriesHeads()).filter((head) => head.recurring);
   return {
     series: live.length,
-    total: live.reduce((sum, head) => sum + head.amount, 0),
-    netTotal: live.reduce((sum, head) => sum + vatOn(head.amount, head.vatMode, head.vatRate).net, 0),
+    total: live.reduce((sum, head) => sum + expenseVat(head.amount, head.vatMode, head.vatRate).gross, 0),
+    netTotal: live.reduce((sum, head) => sum + expenseVat(head.amount, head.vatMode, head.vatRate).net, 0),
   };
 }

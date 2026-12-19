@@ -16,9 +16,11 @@ import {
   orderTotal,
   repriceOrder,
   unitsPerPackageMap,
+  todayIso,
 } from "@/lib/orderTypes";
 import type { ContentPreset, Flavor, PackageType } from "@/lib/settings";
 import type { Client } from "@/lib/clients";
+import { sameClientName } from "@/lib/clientName";
 import { LastEdited } from "@/components/LastEdited";
 import { UndoRedo } from "@/components/UndoRedo";
 import { sendWrite } from "@/components/saveError";
@@ -83,7 +85,7 @@ const STEPS = [
 function draftFromOrder(order: Order | undefined, vatRate: number): OrderInput {
   if (!order) {
     return {
-      date: new Date().toISOString().slice(0, 10),
+      date: todayIso(),
       customer: "",
       clientId: null,
       customerType: "",
@@ -232,7 +234,17 @@ export function OrderForm({
     const packed = unitsPerPackageMap(packageTypes);
     const lines = toDraftLines(order?.packageLines ?? [], presets, packed);
     const jelly = jellyTotal(toPackageLines(lines), packed, rates.prices);
-    return { draft, lines, payload: serialize(draft, lines), manual: manualAmounts(draft, rates, jelly) };
+    return {
+      draft,
+      lines,
+      payload: serialize(draft, lines),
+      manual: manualAmounts(draft, rates, jelly),
+      // The version this form was opened on (v0.107). Read from the prop at
+      // save time instead, it followed a `router.refresh()` — ↻ Check on a
+      // paid link refreshes the page under an open form — and the stale
+      // draft then passed the guard and wrote over what SUMIT had recorded.
+      openedAt: order?.updatedAt,
+    };
   });
   /*
    * The three pieces of the form, under one undo history.
@@ -285,6 +297,8 @@ export function OrderForm({
 
   useUndoShortcuts(form.undo, form.redo);
   const [busy, setBusy] = useState(false);
+  /** The client this form already created, should the order save then fail. */
+  const createdClientId = useRef<number | null>(null);
   /**
    * Set when the save did not go through — someone else changed the order
    * while this form was open, or the write failed outright. Either way the
@@ -445,7 +459,13 @@ export function OrderForm({
      * booking to a failed lookup would be the worse outcome, and the
      * Clients page can link it afterwards.
      */
-    let clientId = priced.clientId;
+    let clientId = priced.clientId ?? createdClientId.current;
+    if (clientId === null && priced.customer.trim()) {
+      // A name typed in full rather than picked is still that client
+      // (v0.107) — it used to open a second file on them.
+      const exact = clients.find((client) => !client.archivedAt && sameClientName(client.name, priced.customer));
+      if (exact) clientId = exact.id;
+    }
     if (clientId === null && priced.customer.trim()) {
       try {
         const response = await fetch("/api/clients", {
@@ -454,6 +474,11 @@ export function OrderForm({
           body: JSON.stringify({ name: priced.customer, phone: newClientPhone }),
         });
         if (response.ok) clientId = (await response.json()).id;
+        // Somebody added them a moment ago: the server names who.
+        else if (response.status === 409) clientId = (await response.json()).client?.id ?? null;
+        // Kept for a retry: a save that fails after this must not make
+        // another client when it is pressed again.
+        createdClientId.current = clientId;
       } catch {
         // Left null: the order saves, the link doesn't.
       }
@@ -470,7 +495,7 @@ export function OrderForm({
         ...priced,
         clientId,
         packageLines: toPackageLines(lines),
-        ...(isEdit ? { expectedUpdatedAt: order!.updatedAt } : {}),
+        ...(isEdit ? { expectedUpdatedAt: initial.openedAt } : {}),
       }),
     });
     setBusy(false);

@@ -1,4 +1,4 @@
-import { getDb, isMissingTable, reportMissingTable } from "./db";
+import { getDb, isMissingTable, NotFoundError, reportMissingTable } from "./db";
 import { isoStamp } from "./stamp";
 import { INGREDIENT_UNITS, type FlavorRecipe, type Ingredient, type IngredientUnit } from "./foodCost";
 import { archiveRow } from "./settings";
@@ -100,6 +100,7 @@ export async function updateIngredient(id: number, input: IngredientInput, edito
      WHERE id = $1 RETURNING *`,
     [id, input.name, input.unit, input.packSize, input.packPrice, editor ?? null],
   );
+  if (rows.length === 0) throw new NotFoundError("No such ingredient.");
   return mapIngredient(rows[0]);
 }
 

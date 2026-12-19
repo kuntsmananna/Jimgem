@@ -1,7 +1,7 @@
-import { getDb } from "./db";
-import { getOrders } from "./orders";
+import { getDb, NotFoundError } from "./db";
+import { getOrders, StaleWriteError } from "./orders";
 import { orderNet, orderTotal, type Order } from "./orderTypes";
-import { normalizeClientName } from "./clientName";
+import { normalizeClientName, sameClientName } from "./clientName";
 import { isoStamp } from "./stamp";
 import type { VatView } from "./vatView";
 
@@ -137,7 +137,28 @@ export async function getClientsWithStats(vatView: VatView = "gross"): Promise<C
   });
 }
 
+/**
+ * A live client already carrying this exact name (v0.107). CLAUDE.md has
+ * always said an exact match is refused; only the browser checked, so the
+ * order form's typed-not-picked name and two people adding the same caller
+ * still made a second row SUMIT's exact-name link could never tell apart.
+ */
+export class DuplicateClientError extends Error {
+  constructor(readonly existing: Client) {
+    super(`There is already a client called ${existing.name}.`);
+    this.name = "DuplicateClientError";
+  }
+}
+
+async function liveClientNamed(name: string, exceptId?: number): Promise<Client | null> {
+  const { rows } = await getDb().query<ClientRow>("SELECT * FROM clients WHERE archived_at IS NULL");
+  const match = rows.find((row) => row.id !== exceptId && sameClientName(row.name, name));
+  return match ? mapClient(match) : null;
+}
+
 export async function createClient(input: ClientInput, editor?: string): Promise<Client> {
+  const existing = await liveClientNamed(input.name);
+  if (existing) throw new DuplicateClientError(existing);
   const db = getDb();
   const { rows } = await db.query<ClientRow>(
     `INSERT INTO clients (name, phone, email, source, notes, updated_by)
@@ -154,12 +175,24 @@ export async function createClient(input: ClientInput, editor?: string): Promise
   return mapClient(rows[0]);
 }
 
-export async function updateClient(id: number, input: ClientInput, editor?: string): Promise<Client> {
+/**
+ * `expectedUpdatedAt` (v0.107) is the stale-save guard orders and expenses
+ * already had: two people edit this card through a whole-row form, and the
+ * later save would otherwise take the earlier one's edits with it.
+ */
+export async function updateClient(
+  id: number,
+  input: ClientInput,
+  editor?: string,
+  expectedUpdatedAt?: string,
+): Promise<Client> {
+  const existing = await liveClientNamed(input.name, id);
+  if (existing) throw new DuplicateClientError(existing);
   const db = getDb();
   const { rows } = await db.query<ClientRow>(
     `UPDATE clients SET name = $1, phone = $2, email = $3, source = $4, notes = $5,
             updated_at = now(), updated_by = $7
-     WHERE id = $6 RETURNING *`,
+     WHERE id = $6 AND ($8::timestamptz IS NULL OR updated_at = $8::timestamptz) RETURNING *`,
     [
       input.name.trim(),
       input.phone.trim() || null,
@@ -168,8 +201,14 @@ export async function updateClient(id: number, input: ClientInput, editor?: stri
       input.notes.trim() || null,
       id,
       editor ?? null,
+      expectedUpdatedAt ?? null,
     ],
   );
+  if (rows.length === 0) {
+    if (!expectedUpdatedAt) throw new NotFoundError("No such client.");
+    const { rows: there } = await db.query<{ id: number }>("SELECT id FROM clients WHERE id = $1", [id]);
+    throw there.length ? new StaleWriteError("client") : new NotFoundError("No such client.");
+  }
   return mapClient(rows[0]);
 }
 

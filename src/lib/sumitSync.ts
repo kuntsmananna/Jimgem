@@ -71,7 +71,21 @@ function isoDay(date: Date): string {
  * delivery note's VAT breakdown would cost a call and answer nothing.
  */
 export async function syncSumitDocuments(options: { windowDays?: number } = {}): Promise<SumitSyncResult> {
-  const windowDays = options.windowDays ?? DEFAULT_WINDOW_DAYS;
+  try {
+    return await syncWindow(options);
+  } finally {
+    // A run that throws halfway has still spent calls; they are written
+    // before the instance can be frozen (v0.107).
+    await flushSumitCalls();
+  }
+}
+
+/** Documents written per statement: one INSERT for "everything" outgrew Postgres's parameter limit. */
+const UPSERT_CHUNK = 200;
+
+async function syncWindow(options: { windowDays?: number }): Promise<SumitSyncResult> {
+  const requested = options.windowDays ?? DEFAULT_WINDOW_DAYS;
+  const windowDays = Number.isFinite(requested) && requested > 0 ? Math.min(Math.floor(requested), 3650) : DEFAULT_WINDOW_DAYS;
   const from = isoDay(new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000));
   const to = isoDay(new Date(Date.now() + FORWARD_DAYS * 24 * 60 * 60 * 1000));
 
@@ -117,6 +131,7 @@ export async function syncSumitDocuments(options: { windowDays?: number } = {}):
   let detailsDeferred = 0;
   let detailsFailed = 0;
   const rows: unknown[][] = [];
+  let written = 0;
   for (const document of documents) {
     const bucket = documentBucket(document.Type);
     let net: number | null = null;
@@ -162,9 +177,15 @@ export async function syncSumitDocuments(options: { windowDays?: number } = {}):
       document.DocumentPaymentURL,
       document.ExternalReference,
     ]);
+    // Written as it goes, so a run cut short keeps the breakdowns it has
+    // already paid for rather than throwing them all away (v0.107).
+    if (rows.length - written >= UPSERT_CHUNK) {
+      await upsertDocuments(rows.slice(written));
+      written = rows.length;
+    }
   }
 
-  await upsertDocuments(rows);
+  await upsertDocuments(rows.slice(written));
   // Both only touch our own database, so they run together; the import reports its own failures.
   const [, expenses] = await Promise.all([flushSumitCalls(), importSumitExpenses()]);
 

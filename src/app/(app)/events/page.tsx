@@ -4,7 +4,8 @@ import { EventsHelp } from "@/components/events/EventsHelp";
 import { requireAdminPage } from "@/lib/guard";
 import { getEvents } from "@/lib/events";
 import { getContentPresets } from "@/lib/settings";
-import { todayIso, orderWeekday, formatOrderDate } from "@/lib/orderTypes";
+import { orderWeekday, formatOrderDate } from "@/lib/orderTypes";
+import { israelTodayIso } from "@/lib/israelTime";
 import { MigrationNeeded } from "@/components/Pane";
 import type { SaleEvent } from "@/lib/eventTypes";
 import { getEventSummaries, type EventSummary } from "@/lib/eventStats";
@@ -32,7 +33,7 @@ export default async function EventsPage() {
   ]);
   const net = vatView === "net";
   const takings = new Map(summaries.map((s) => [s.id, s]));
-  const today = todayIso();
+  const today = israelTodayIso();
   const coming = events.filter((e) => e.date >= today).sort((a, b) => a.date.localeCompare(b.date));
   const done = events.filter((e) => e.date < today);
   const presetName = new Map(presets.map((p) => [p.id, p.name]));

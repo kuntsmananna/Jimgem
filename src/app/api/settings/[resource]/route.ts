@@ -9,98 +9,56 @@ import {
   createProductionStage,
   createDisplayOption,
   createDeliveryOption,
-  type ContentPresetInput,
 } from "@/lib/settings";
 import { refuseNonAdmin } from "@/lib/guard";
 import { createIngredient } from "@/lib/ingredients";
 import { currentEditor } from "@/lib/editor";
-import { parseIngredientInput } from "@/lib/validate";
-
-/** Coerces the JSON body's loosely-typed recipe into numbers. */
-function presetInput(body: {
-  name: string;
-  packageTypeId: number | string;
-  price?: number | string | null;
-  flavors?: { flavorId: number | string; share: number | string }[];
-}): ContentPresetInput {
-  return {
-    name: body.name,
-    packageTypeId: Number(body.packageTypeId),
-    // An empty price means "no set price", not free — the line falls back
-    // to per-unit tier pricing.
-    price: body.price === null || body.price === undefined || body.price === "" ? null : Number(body.price),
-    flavors: (body.flavors ?? []).map((f) => ({
-      flavorId: Number(f.flavorId),
-      share: Number(f.share),
-    })),
-  };
-}
+import { badRequest, readJson } from "@/lib/requestBody";
+import { parseIngredientInput, parseSettingsInput } from "@/lib/validate";
 
 export const runtime = "nodejs";
 
+/**
+ * Adds a row to one of the owner's lists. Every body is read through
+ * `parseSettingsInput` (v0.107) — these used `Number()` and `!!` on
+ * whatever arrived, so a price of "abc" was NaN and a blank name was kept.
+ */
 export async function POST(request: NextRequest, ctx: RouteContext<"/api/settings/[resource]">) {
   const refused = await refuseNonAdmin();
   if (refused) return refused;
   const { resource } = await ctx.params;
-  const body = await request.json();
+  const body = await readJson(request);
+  if (body instanceof NextResponse) return body;
 
   try {
-    switch (resource) {
-      case "flavors": {
-        const flavor = await createFlavor({
-          name: body.name,
-          colorGlow: body.colorGlow,
-          colorBase: body.colorBase,
-          colorShadow: body.colorShadow,
-          isAlcoholic: !!body.isAlcoholic,
-        });
-        return NextResponse.json(flavor, { status: 201 });
-      }
-      case "package-types": {
-        const packageType = await createPackageType({
-          name: body.name,
-          unitsPerPackage: Number(body.unitsPerPackage),
-        });
-        return NextResponse.json(packageType, { status: 201 });
-      }
-      case "payment-methods": {
-        const method = await createPaymentMethod(body.name);
-        return NextResponse.json(method, { status: 201 });
-      }
-      case "expense-categories": {
-        const category = await createExpenseCategory(body.name);
-        return NextResponse.json(category, { status: 201 });
-      }
-      case "order-types": {
-        const type = await createOrderType({ name: body.name, color: body.color, icon: body.icon ?? null });
-        return NextResponse.json(type, { status: 201 });
-      }
-      case "stages": {
-        const stage = await createProductionStage({
-          label: body.label,
-          color: body.color,
-          countsAsIncome: !!body.countsAsIncome,
-          isFinal: !!body.isFinal,
-        });
-        return NextResponse.json(stage, { status: 201 });
-      }
+    if (resource === "ingredients") {
+      const parsed = parseIngredientInput(body);
+      if (!parsed.ok) return badRequest(parsed.error);
+      return NextResponse.json(await createIngredient(parsed.value, await currentEditor()), { status: 201 });
+    }
+    const parsed = parseSettingsInput(resource, body);
+    if (!parsed) return NextResponse.json({ error: `Unknown resource: ${resource}` }, { status: 404 });
+    if (!parsed.ok) return badRequest(parsed.error);
+    const input = parsed.value;
+    switch (input.resource) {
+      case "flavors":
+        return NextResponse.json(await createFlavor(input.value), { status: 201 });
+      case "package-types":
+        return NextResponse.json(await createPackageType(input.value), { status: 201 });
+      case "payment-methods":
+        return NextResponse.json(await createPaymentMethod(input.value.name), { status: 201 });
+      case "expense-categories":
+        return NextResponse.json(await createExpenseCategory(input.value.name), { status: 201 });
+      case "order-types":
+        return NextResponse.json(await createOrderType(input.value), { status: 201 });
+      case "stages":
+        return NextResponse.json(await createProductionStage(input.value), { status: 201 });
       case "displays":
-      case "deliveries": {
-        const create = resource === "displays" ? createDisplayOption : createDeliveryOption;
-        const option = await create({ name: body.name, price: Number(body.price) || 0 });
-        return NextResponse.json(option, { status: 201 });
-      }
-      case "presets": {
-        const preset = await createContentPreset(presetInput(body));
-        return NextResponse.json(preset, { status: 201 });
-      }
-      case "ingredients": {
-        const parsed = parseIngredientInput(body);
-        if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
-        return NextResponse.json(await createIngredient(parsed.value, await currentEditor()), { status: 201 });
-      }
-      default:
-        return NextResponse.json({ error: `Unknown resource: ${resource}` }, { status: 404 });
+        return NextResponse.json(await createDisplayOption(input.value), { status: 201 });
+      case "deliveries":
+        return NextResponse.json(await createDeliveryOption(input.value), { status: 201 });
+      case "presets":
+        return NextResponse.json(await createContentPreset(input.value), { status: 201 });
     }
   } catch (error) {
     console.error(`Failed to create ${resource}:`, error);

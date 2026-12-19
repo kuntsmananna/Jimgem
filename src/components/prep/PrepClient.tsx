@@ -1,5 +1,6 @@
 "use client";
 
+import { dateOfIso, useTodayIso } from "@/components/useToday";
 import { useMemo, useState } from "react";
 import { BadgeCheck, Clock, HandPlatter, Printer, Sparkles, Truck } from "lucide-react";
 import {
@@ -65,7 +66,7 @@ export function PrepClient({
   // The browser's today, not the server's: a Vercel function runs in UTC,
   // which is yesterday in Israel for two hours every night.
   const days = PREP_WINDOWS.find((w) => w.id === windowId)!.days;
-  const { from, to } = daysAhead(new Date(), days);
+  const { from, to } = daysAhead(dateOfIso(useTodayIso()), days);
 
   const inWindow = useMemo(
     () => prepOrders(orders, stages, { from, to }, includeQuotes),

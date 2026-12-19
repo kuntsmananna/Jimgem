@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   isIsoDate,
+  parseBatchInput,
+  parseSettingsInput,
+  passwordProblem,
+  readArchive,
   parseExpenseInput,
   parseOrderInput,
   parseOrderPatch,
@@ -107,9 +111,22 @@ describe("parseOrderInput", () => {
     ).toBe(false);
   });
 
-  it("allows a fractional flavour split, which a percentage can resolve to", () => {
+  it("accepts a fractional flavour split, and rounds it for the INTEGER column", () => {
     const line = { ...ORDER.packageLines[0], flavors: [{ flavorId: "5", units: 13.5 }] };
-    expect(parseOrderInput({ ...ORDER, packageLines: [line] }).ok).toBe(true);
+    const parsed = parseOrderInput({ ...ORDER, packageLines: [line] });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.value.packageLines[0].flavors[0].units).toBe(14);
+  });
+
+  it("reads a blank-with-spaces amount as not given, and refuses hex", () => {
+    const blank = parseOrderInput({ ...ORDER, deliveryCost: "   " });
+    expect(blank.ok && blank.value.deliveryCost).toBe(null);
+    expect(parseOrderInput({ ...ORDER, deposit: "0x1F" }).ok).toBe(false);
+  });
+
+  it("refuses a blank customer and an id past int4", () => {
+    expect(parseOrderInput({ ...ORDER, customer: "  " }).ok).toBe(false);
+    expect(parseOrderInput({ ...ORDER, clientId: 3_000_000_000 }).ok).toBe(false);
   });
 
   it("refuses a body that is not an object, and a note the size of a file", () => {
@@ -209,5 +226,45 @@ describe("parsePlanHours", () => {
     expect(parsePlanHours({ hours: 0 }).ok).toBe(false);
     expect(parsePlanHours({ hours: -1 }).ok).toBe(false);
     expect(parsePlanHours({ hours: 25 }).ok).toBe(false);
+  });
+});
+
+describe("parseBatchInput", () => {
+  it("refuses an action off the list rather than deleting", () => {
+    expect(parseBatchInput({ action: "delet", ids: [1] }).ok).toBe(false);
+    expect(parseBatchInput({ ids: [1] }).ok).toBe(false);
+  });
+
+  it("refuses ids that are not row ids, and a payment status off the list", () => {
+    expect(parseBatchInput({ action: "delete", ids: [1.5] }).ok).toBe(false);
+    expect(parseBatchInput({ action: "delete", ids: [3e9] }).ok).toBe(false);
+    expect(parseBatchInput({ action: "paymentStatus", ids: [1], status: "bogus" }).ok).toBe(false);
+    expect(parseBatchInput({ action: "delete", ids: [1, "2"] })).toEqual({ ok: true, value: { action: "delete", ids: [1, 2] } });
+  });
+});
+
+describe("parseSettingsInput", () => {
+  it("refuses a package of no units, a NaN price and a blank name", () => {
+    expect(parseSettingsInput("package-types", { name: "Box", unitsPerPackage: 0 })?.ok).toBe(false);
+    expect(parseSettingsInput("displays", { name: "Mirror", price: "abc" })?.ok).toBe(false);
+    expect(parseSettingsInput("payment-methods", { name: "  " })?.ok).toBe(false);
+    expect(parseSettingsInput("presets", { name: "Mix", packageTypeId: "2", price: "", flavors: [{ flavorId: "3", share: "50" }] })).toEqual({
+      ok: true,
+      value: { resource: "presets", value: { name: "Mix", packageTypeId: 2, price: null, flavors: [{ flavorId: 3, share: 50 }] } },
+    });
+    expect(parseSettingsInput("nope", {})).toBe(null);
+  });
+
+  it("reads archive strictly", () => {
+    expect(readArchive({ archive: "false" })).toBe(null);
+    expect(readArchive({ archive: true })).toBe(true);
+  });
+});
+
+describe("passwordProblem", () => {
+  it("refuses what bcrypt would silently cut or could not hash", () => {
+    expect(passwordProblem("x".repeat(73))).not.toBe(null);
+    expect(passwordProblem({})).not.toBe(null);
+    expect(passwordProblem("long enough")).toBe(null);
   });
 });

@@ -100,6 +100,6 @@ export const config = {
      * new *kind* of asset does. The trade is Next's own — `public/` is
      * public, so nothing secret goes in it.
      */
-    "/((?!login|privacy|pay/|shop/|api/backup/cron|api/orders/intake|api/auth/google|_next|[^?]*\\.(?:png|jpe?g|gif|svg|ico|webp|avif|webmanifest|txt|xml|pdf|css|woff2?|ttf|otf|mp4|webm)$).*)",
+    "/((?!login(?:\\.rsc)?(?:/|$)|privacy(?:\\.rsc)?(?:/|$)|pay/|shop/|api/backup/cron(?:/|$)|api/orders/intake(?:/|$)|api/auth/google(?:/|$)|_next/|[^?]*\\.(?:png|jpe?g|gif|svg|ico|webp|avif|webmanifest|txt|xml|pdf|css|woff2?|ttf|otf|mp4|webm)$).*)",
   ],
 };

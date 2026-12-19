@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getEventByToken } from "@/lib/events";
-import { recordSale, shopIsBusy } from "@/lib/eventSales";
+import { deviceIsBusy, recordSale, shopIsBusy } from "@/lib/eventSales";
+import { israelTodayIso, shiftIsoDay } from "@/lib/israelTime";
 import { SELF_SERVICE } from "@/lib/eventTypes";
 import { PaymentLinkError } from "@/lib/paymentLinks";
 import { parseSaleItems } from "@/lib/validate";
@@ -20,11 +21,18 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/shop/[token
   if (!event || event.status !== "ready" || event.payMode === "staff") {
     return NextResponse.json({ error: "This stall isn't taking orders here." }, { status: 404 });
   }
+  // Open only around the event's own day (v0.107) — a sign left up from a
+  // past fair kept opening baskets for as long as the event stayed "ready".
+  const today = israelTodayIso();
+  if (event.date < shiftIsoDay(today, -1) || event.date > shiftIsoDay(today, 1)) {
+    return NextResponse.json({ error: "This stall isn't open today." }, { status: 404 });
+  }
   const raw = await readJson(request);
   if (raw instanceof NextResponse) return raw;
   const items = parseSaleItems((raw as { items?: unknown } | null)?.items);
   if (typeof items === "string") return badRequest(items);
-  if (await shopIsBusy(event.id)) {
+  const device = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  if (deviceIsBusy(`${event.id}:${device}`) || (await shopIsBusy(event.id))) {
     return NextResponse.json({ error: "Too many baskets at once — ask at the stall." }, { status: 429 });
   }
   try {

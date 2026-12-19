@@ -1985,6 +1985,61 @@ until `SUMIT_EXPENSE_IMPORT_FROM` is set, so shipping the code is safe.
   set. A 30-day window is a few metered calls a night. It is also run by
   the Sync button in Settings → Data, whose result carries `expenses`.
 
+### v0.107 — the full audit's fixes
+
+From `FULL_AUDIT.md`, whose status section says what is done and what is
+left. **`scripts/migrate-045-audit-fixes.sql` is optional for the code** —
+nothing fails before it is run — and adds the website-intake claim table,
+a unique index on `payment_links.sumit_payment_id` (built only when no
+duplicates exist), the week plan's index, and re-attaches the change-log
+trigger to every watched table (a database rebuilt from `schema.sql` plus
+026 had ten tables unwatched).
+
+- **One SUMIT payment pays one link**: `markPaid` refuses a payment id
+  another link already holds and answers whether it marked anything; a
+  token-less return must be from after the link was made; a cancelled
+  link or sale that was paid anyway is caught by the nightly check (by
+  token only).
+- **The public pages have a SUMIT budget of their own**: calls made inside
+  `asPublicSumitCaller` are logged with a ` [public]` tag and capped at 40
+  an hour and 100 a month (`sumitBudget.ts`), so a stranger at the shop
+  cannot spend the month's 225. The shop also refuses baskets outside the
+  event's day (±1, Israel), more boxes than are left where stock is
+  counted, and more than 8 per device in ten minutes (in memory); an open
+  sale whose link could not be made is cancelled.
+- **Israel's day is `israelTodayIso()`** (`src/lib/israelTime.ts`) on the
+  server, and **`useTodayIso()`** (`components/useToday.ts`) in a Client
+  Component — server answers Israel's day, the browser its own, so the
+  page no longer re-renders after hydration. `LastEdited`'s times are
+  Israel's; `orderWeekday` formats in UTC, which is how its date parses.
+- **An expense's VAT is to the agora** (`expenseVat`, `vatOn`'s new
+  `decimals`), and an "added" expense's gross side is `grossAmount`
+  (the amount plus VAT), in the Biz Plan, the Expenses page and the
+  monthly repeats. A deleted expense cannot be edited; delete and restore
+  stamp who and when.
+- **Writes check what they are sent**: the Settings lists
+  (`parseSettingsInput`), clients (`parseClientInput`, an exact-name
+  duplicate is a 409 with the existing client, edits carry
+  `expectedUpdatedAt`), batch actions (`parseBatchInput` — an unknown
+  action no longer deletes), Archived and passwords (`passwordProblem`, 8
+  to 72 bytes). **Flavour units are rounded to whole units** where they
+  were stored fractional and failed the INTEGER column.
+- **A staff save answers with the redacted order**, and calendar syncs are
+  scheduled only after a write succeeded. Sign-in writes the attempt
+  before checking the password, so parallel guesses cannot pass the
+  throttle together. The proxy's exclusions are whole path segments.
+- **The nightly run takes the snapshot right after the roll-forward**,
+  before Google and SUMIT; SUMIT calls time out at 20s (a timeout is
+  recorded as a metered call), Google's at 10-15s; the document sync
+  writes every 200 documents and always flushes the meter.
+- **A restore keeps `int[]` columns** (the backup carries `columnTypes`),
+  and a partial restore stops if a table outside it references one inside.
+- **Bundle deals** take the dearest boxes only while bundling saves money.
+- Bulk actions act only on ticked rows still shown in the table; leaving
+  an inline cell unchanged writes nothing; the expense form asks before
+  discarding; a popup closes on the veil only when the press began there;
+  `currentRole` is cached per request.
+
 ## Data-fetching conventions
 
 - Server Components fetch DB data directly at render time (via

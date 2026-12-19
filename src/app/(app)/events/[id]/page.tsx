@@ -4,7 +4,7 @@ import { getEvent } from "@/lib/events";
 import { getContentPresets, getFlavors, getPackageTypes, getStaff } from "@/lib/settings";
 import { presetSummaries } from "@/lib/eventPresets";
 import { emptyEvent } from "@/lib/eventTypes";
-import { todayIso } from "@/lib/orderTypes";
+import { israelTodayIso } from "@/lib/israelTime";
 import { EventSetupForm } from "@/components/events/EventSetupForm";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +30,7 @@ export default async function EventSetupPage({ params }: { params: Promise<{ id:
   return (
     <EventSetupForm
       eventId={id}
-      initial={event ?? emptyEvent(todayIso())}
+      initial={event ?? emptyEvent(israelTodayIso())}
       updatedAt={event?.updatedAt ?? null}
       updatedBy={event?.updatedBy ?? ""}
       shopToken={event?.publicToken ?? ""}

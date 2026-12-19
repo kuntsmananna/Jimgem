@@ -18,10 +18,10 @@ export async function POST(request: NextRequest) {
   if (!process.env.SUMIT_COMPANY_ID || !process.env.SUMIT_API_KEY) {
     return NextResponse.json({ error: "SUMIT_COMPANY_ID and SUMIT_API_KEY are not set." }, { status: 500 });
   }
-  const { windowDays } = (await request.json().catch(() => ({}))) as { windowDays?: number };
+  const { windowDays } = ((await request.json().catch(() => null)) ?? {}) as { windowDays?: unknown };
 
   try {
-    return NextResponse.json(await syncSumitDocuments(windowDays ? { windowDays } : {}));
+    return NextResponse.json(await syncSumitDocuments(typeof windowDays === "number" ? { windowDays } : {}));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Sync failed.";
     return NextResponse.json({ error: message }, { status: 502 });

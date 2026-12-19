@@ -71,6 +71,18 @@ export async function recordSale(input: {
   for (const item of items) {
     if (!price.has(item.presetId)) throw new PaymentLinkError("A box in the basket isn't on this event's table.");
   }
+  // A self-service basket may not take more boxes than are left (v0.107):
+  // the register shows "N left" to a seller, while the shop sold past it.
+  if (input.lazy && event.countStock) {
+    const tally = await getEventTally(event.id);
+    for (const item of items) {
+      const brought = event.products.find((p) => p.presetId === item.presetId)?.brought;
+      if (brought === null || brought === undefined) continue;
+      if (item.qty > brought - (tally.sold[item.presetId] ?? 0)) {
+        throw new PaymentLinkError("There aren't that many of a box left — ask at the stall.");
+      }
+    }
+  }
   const lines: BasketLine[] = items.map((i) => ({ presetId: i.presetId, qty: i.qty, unitPrice: price.get(i.presetId)! }));
   const priced = priceBasket(lines, event.deals);
   if (input.method === "card" && !(priced.total > 0)) throw new PaymentLinkError("There is nothing to charge.");
@@ -95,7 +107,17 @@ export async function recordSale(input: {
   const id = rows[0].id;
   if (input.method === "cash") return { id, total: priced.total, status: "paid", payUrl: null };
 
-  const link = await createSaleLink(id, priced.total, input.appUrl, input.seller, { lazy: input.lazy });
+  let link;
+  try {
+    link = await createSaleLink(id, priced.total, input.appUrl, input.seller, { lazy: input.lazy });
+  } catch (error) {
+    // No link, no way to pay it (v0.107): the open sale it was for would
+    // otherwise sit in the register's list and count against the shop.
+    await getDb()
+      .query("UPDATE event_sales SET status = 'cancelled' WHERE id = $1 AND status = 'open'", [id])
+      .catch(() => undefined);
+    throw error;
+  }
   return { id, total: priced.total, status: "open", payUrl: paymentPageUrl(input.appUrl, link.token) };
 }
 
@@ -142,6 +164,30 @@ export async function settleOpenSale(id: number, how: "cancel" | "cash"): Promis
  * worth stopping. Far above what a queue at a stall can produce.
  */
 const SHOP_BASKETS_PER_10_MIN = 40;
+
+/**
+ * And per device (v0.107): the per-stall count alone let one script open
+ * forty baskets and lock every real customer out with a 429. Kept in the
+ * process — an instance's memory, not the database — which is enough to
+ * stop one phone or script without a table for it; the per-stall ceiling
+ * still holds across instances.
+ */
+const SHOP_BASKETS_PER_DEVICE_10_MIN = 8;
+const recentBaskets = new Map<string, number[]>();
+
+export function deviceIsBusy(device: string): boolean {
+  const now = Date.now();
+  const since = now - 10 * 60 * 1000;
+  const times = (recentBaskets.get(device) ?? []).filter((at) => at > since);
+  if (times.length >= SHOP_BASKETS_PER_DEVICE_10_MIN) {
+    recentBaskets.set(device, times);
+    return true;
+  }
+  times.push(now);
+  recentBaskets.set(device, times);
+  if (recentBaskets.size > 5000) recentBaskets.clear();
+  return false;
+}
 
 export async function shopIsBusy(eventId: number): Promise<boolean> {
   const { rows } = await getDb().query<{ n: string }>(

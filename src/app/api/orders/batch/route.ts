@@ -6,23 +6,15 @@ import {
   deleteOrdersMany,
   restoreOrdersMany,
   duplicateOrder,
-  type PaymentStatus,
-  type ProductionStatus,
 } from "@/lib/orders";
+import { getProductionStages } from "@/lib/settings";
+import { badRequest, readJson } from "@/lib/requestBody";
+import { parseBatchInput } from "@/lib/validate";
 
 import { currentEditor } from "@/lib/editor";
 import { refuseNonAdmin } from "@/lib/guard";
 
 export const runtime = "nodejs";
-
-type BatchBody =
-  | { action: "paymentStatus"; ids: number[]; status: PaymentStatus }
-  | { action: "productionStatus"; ids: number[]; status: ProductionStatus }
-  | { action: "duplicate"; ids: number[] }
-  | { action: "delete"; ids: number[] }
-  // The other half of delete: a deleted order is put aside, not destroyed,
-  // so undoing one is a write of its own rather than a re-insert.
-  | { action: "restore"; ids: number[] };
 
 /**
  * Applies one action to a selection of orders, reporting how many landed
@@ -41,20 +33,29 @@ export async function POST(request: NextRequest) {
   // delivered goes through the PATCH beside this instead.
   const refusal = await refuseNonAdmin();
   if (refusal) return refusal;
-  // Keep every connected Google Calendar in step — after the answer has
-  // gone, so the save is no slower (see calendarSync.ts).
-  scheduleCalendarSync(request.nextUrl.origin);
-
-  const body = (await request.json()) as BatchBody;
-  const ids = Array.isArray(body?.ids) ? body.ids.map(Number).filter(Number.isFinite) : [];
-  if (ids.length === 0) {
-    return NextResponse.json({ error: "No orders selected." }, { status: 400 });
+  const raw = await readJson(request);
+  if (raw instanceof NextResponse) return raw;
+  // An action off the list is refused (v0.107) — anything unrecognised
+  // used to fall through to delete.
+  const parsed = parseBatchInput(raw);
+  if (!parsed.ok) return badRequest(parsed.error);
+  const body = parsed.value;
+  const ids = body.ids;
+  if (body.action === "productionStatus") {
+    // A stage off the owner's list would be counted as income by the
+    // "unknown key counts" rule while showing as nothing at all.
+    const stages = await getProductionStages(true);
+    if (!stages.some((stage) => stage.key === body.status)) return badRequest("That status isn't on the list.");
   }
+  // Keep every connected Google Calendar in step — after the answer has
+  // gone, so the save is no slower (see calendarSync.ts). Only once the
+  // request has been read (v0.107), so a refused one queues nothing.
+  scheduleCalendarSync(request.nextUrl.origin);
 
   const editor = await currentEditor();
   try {
     if (body.action === "duplicate") {
-      const results = await Promise.allSettled(ids.map((id) => duplicateOrder(id)));
+      const results = await Promise.allSettled(ids.map((id) => duplicateOrder(id, editor)));
       const failed = results.filter((r) => r.status === "rejected");
       for (const failure of failed) {
         console.error("Batch duplicate failed for one order:", (failure as PromiseRejectedResult).reason);
@@ -65,14 +66,21 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const affected =
-      body.action === "paymentStatus"
-        ? await setPaymentStatusMany(ids, body.status, editor)
-        : body.action === "productionStatus"
-          ? await setProductionStatusMany(ids, body.status, editor)
-          : body.action === "restore"
-            ? await restoreOrdersMany(ids)
-            : await deleteOrdersMany(ids);
+    let affected: number;
+    switch (body.action) {
+      case "paymentStatus":
+        affected = await setPaymentStatusMany(ids, body.status, editor);
+        break;
+      case "productionStatus":
+        affected = await setProductionStatusMany(ids, body.status, editor);
+        break;
+      case "restore":
+        affected = await restoreOrdersMany(ids, editor);
+        break;
+      case "delete":
+        affected = await deleteOrdersMany(ids, editor);
+        break;
+    }
 
     return NextResponse.json({
       succeeded: affected,

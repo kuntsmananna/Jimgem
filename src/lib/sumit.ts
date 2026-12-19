@@ -54,6 +54,9 @@ interface SumitEnvelope<T> {
  * rejected request. Status serializes as either "Success" or 0 depending
  * on the endpoint, hence the two-way comparison.
  */
+/** How long a SUMIT call may take before it is given up on. */
+const SUMIT_TIMEOUT_MS = 20_000;
+
 export async function sumitPost<T>(path: string, body: Record<string, unknown> = {}): Promise<T> {
   /*
    * Every call is metered — 250 a month, then ₪0.09 each — so the budget
@@ -64,13 +67,26 @@ export async function sumitPost<T>(path: string, body: Record<string, unknown> =
   await assertWithinSumitBudget();
   const endpoint = path.replace(/^\/|\/$/g, "");
 
-  // A network failure never reached SUMIT, so nothing was metered and
-  // nothing is recorded — it simply throws.
-  const response = await fetch(`${API_BASE}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ ...body, Credentials: credentials() }),
-  });
+  // A connection that never opened never reached SUMIT, so nothing was
+  // metered and nothing is recorded — it simply throws. A request that
+  // timed out *did* reach it, and may well have been metered (v0.107):
+  // that is recorded, so the budget errs towards counting it.
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ ...body, Credentials: credentials() }),
+      signal: AbortSignal.timeout(SUMIT_TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      recordSumitCall(endpoint, false, "timed out");
+      await flushSumitCalls();
+      throw new Error(`SUMIT ${path} did not answer within ${SUMIT_TIMEOUT_MS / 1000} seconds.`);
+    }
+    throw error;
+  }
 
   if (!response.ok) {
     const message = `SUMIT ${path} returned HTTP ${response.status} ${response.statusText}`;
@@ -82,7 +98,15 @@ export async function sumitPost<T>(path: string, body: Record<string, unknown> =
     throw new Error(message);
   }
 
-  const envelope = (await response.json()) as SumitEnvelope<T>;
+  let envelope: SumitEnvelope<T>;
+  try {
+    envelope = (await response.json()) as SumitEnvelope<T>;
+  } catch {
+    // Answered, so metered, but not with JSON — recorded like any failure.
+    recordSumitCall(endpoint, false, "answer was not JSON");
+    await flushSumitCalls();
+    throw new Error(`SUMIT ${path} answered with something that is not JSON.`);
+  }
   const status = String(envelope.Status);
   if (status !== "Success" && status !== "0") {
     const detail = envelope.UserErrorMessage ?? envelope.TechnicalErrorDetails ?? "no detail given";

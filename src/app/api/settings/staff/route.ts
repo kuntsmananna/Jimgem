@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createStaff } from "@/lib/settings";
 import { refuseNonAdmin } from "@/lib/guard";
 import { ROLES, type Role } from "@/lib/roles";
+import { badRequest, readJson } from "@/lib/requestBody";
+import { passwordProblem } from "@/lib/validate";
 
 export const runtime = "nodejs";
 
@@ -28,7 +30,10 @@ export async function POST(request: NextRequest) {
   const refusal = await refuseNonAdmin();
   if (refusal) return refusal;
 
-  const body = await request.json();
+  const raw = await readJson(request);
+  if (raw instanceof NextResponse) return raw;
+  if (typeof raw !== "object" || raw === null) return badRequest("The request didn't carry what this needs.");
+  const body = raw as Record<string, unknown>;
   const name = String(body.name ?? "").trim();
   // Case-folded, because "Anna" and "anna" signing in as different people
   // is a trap rather than a feature, and the unique index is exact.
@@ -55,6 +60,8 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     );
   }
+  const problem = passwordProblem(password);
+  if (problem) return badRequest(problem);
   if (!ROLES.includes(role)) {
     return NextResponse.json({ error: "Pick a role." }, { status: 400 });
   }

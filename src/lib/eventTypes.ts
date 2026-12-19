@@ -127,11 +127,21 @@ export function dealSaving(lines: BasketLine[], deal: EventDeal): number {
   switch (deal.kind) {
     case "bundle": {
       if (deal.price === null) return 0;
-      // The dearest boxes go into the bundles: that is the customer's best.
+      // The dearest boxes go into the bundles, a bundle at a time, and only
+      // while a bundle costs less than its boxes would (v0.107). Every
+      // possible bundle used to be made, so a bundle of cheap boxes priced
+      // above their list price ate the saving of the dear ones: 3×₪50 +
+      // 3×₪20 at "3 for ₪100" charged ₪200 where ₪160 was right. Each
+      // further bundle saves no more than the one before it, so stopping at
+      // the first that saves nothing is the best the customer can get.
       const sorted = [...boxes].sort((a, b) => b - a);
-      const groups = Math.floor(sorted.length / min);
-      const covered = sorted.slice(0, groups * min).reduce((a, b) => a + b, 0);
-      return Math.max(0, round2(covered - groups * deal.price));
+      let saving = 0;
+      for (let at = 0; at + min <= sorted.length; at += min) {
+        const group = sorted.slice(at, at + min).reduce((a, b) => a + b, 0);
+        if (group <= deal.price) break;
+        saving += group - deal.price;
+      }
+      return round2(saving);
     }
     case "percent": {
       if (deal.percent === null || boxes.length < min) return 0;

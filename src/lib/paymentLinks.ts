@@ -35,7 +35,7 @@ import { getOrderById } from "./orders";
 import { getClientById } from "./clients";
 import { formatOrderDate, orderTotal, type Order } from "./orderTypes";
 import { beginPaymentRedirect, getPayment, listValidPayments, type SumitPayment } from "./sumit";
-import { assertPublicSumitAllowance, flushSumitCalls } from "./sumitBudget";
+import { asPublicSumitCaller, assertPublicSumitAllowance, flushSumitCalls } from "./sumitBudget";
 import {
   PAYMENT_LINK_KIND_HEBREW,
   paymentPageUrl,
@@ -49,6 +49,9 @@ const EXPIRATION_HOURS = 240;
 
 /** A SUMIT page this close to running out is replaced rather than sent. */
 const EXPIRY_MARGIN_MS = 30 * 60 * 1000;
+
+/** SUMIT's clock against ours, for a token-less return (see returnMatches). */
+const RETURN_CLOCK_SLACK_MS = 10 * 60 * 1000;
 
 /** Who the app names as the editor of a row SUMIT's answer changed. */
 const SUMIT_EDITOR = "SUMIT";
@@ -315,7 +318,9 @@ export async function sumitUrlForCustomer(token: string, appUrl: string): Promis
   if (!target) return null;
   await assertPublicSumitAllowance();
   try {
-    const page = await sumitPageFor({ token: row.token, amount: Number(row.amount) }, target, appUrl);
+    const page = await asPublicSumitCaller(() =>
+      sumitPageFor({ token: row.token, amount: Number(row.amount) }, target, appUrl),
+    );
     await getDb().query("UPDATE payment_links SET sumit_url = $2, sumit_expires_at = $3 WHERE id = $1", [
       row.id,
       page.url,
@@ -344,9 +349,13 @@ function paymentMatches(payment: SumitPayment | null, row: LinkRow): payment is 
 function returnMatches(payment: SumitPayment | null, row: LinkRow): payment is SumitPayment {
   if (!payment || !payment.ValidPayment) return false;
   if (payment.ExternalIdentifier) return payment.ExternalIdentifier === row.token;
+  // Token-less (v0.107): the id came from the query string, which anyone
+  // can type, so the payment must have been made after this link existed —
+  // not the day's slack the list allows — and `markPaid` refuses a payment
+  // any other link has already recorded.
   const sameAmount = Math.abs(payment.Amount - Number(row.amount)) < 0.01;
   const made = payment.Date ? new Date(payment.Date).getTime() : NaN;
-  const since = new Date(row.created_at).getTime() - 24 * 3600 * 1000;
+  const since = new Date(row.created_at).getTime() - RETURN_CLOCK_SLACK_MS;
   return sameAmount && Number.isFinite(made) && made >= since;
 }
 
@@ -355,7 +364,7 @@ function returnMatches(payment: SumitPayment | null, row: LinkRow): payment is S
  * header. The order's total is worked out here (it is `orderTotal`'s
  * arithmetic, which lives in TypeScript) and handed to the statement.
  */
-async function markPaid(row: LinkRow, payment: SumitPayment): Promise<void> {
+async function markPaid(row: LinkRow, payment: SumitPayment): Promise<boolean> {
   let total = 0;
   if (row.order_id !== null) {
     const order = await getOrderById(row.order_id);
@@ -365,12 +374,18 @@ async function markPaid(row: LinkRow, payment: SumitPayment): Promise<void> {
   // `$3::bigint` (v0.104.8): beside the literal 0 in NULLIF, Postgres typed
   // the parameter as integer, and SUMIT's document numbers are past 2^31 —
   // the first real payment was refused with "out of range for type integer".
-  await getDb().query(
+  // One SUMIT payment pays one link (v0.107): the NOT EXISTS is what stops
+  // a payment id typed into another link's return address from paying for
+  // it too. Migration 045's unique index says the same in the schema.
+  const { rows: marked } = await getDb().query<{ n: number }>(
     `WITH link AS (
        UPDATE payment_links
           SET status = 'paid', sumit_payment_id = $2, sumit_document_id = NULLIF($3::bigint, 0),
               paid_amount = $4, paid_at = now(), updated_at = now(), updated_by = $6
         WHERE id = $1 AND status <> 'paid'
+          AND NOT EXISTS (
+            SELECT 1 FROM payment_links other WHERE other.sumit_payment_id = $2::bigint AND other.id <> $1
+          )
         RETURNING order_id, paid_amount
      ), sale AS (
        UPDATE event_sales SET status = 'paid', paid_at = now()
@@ -380,7 +395,7 @@ async function markPaid(row: LinkRow, payment: SumitPayment): Promise<void> {
         WHERE archived_at IS NULL
           AND (name ILIKE '%אשראי%' OR name ILIKE '%כרטיס%' OR name ILIKE '%credit%' OR name ILIKE '%card%')
         ORDER BY id LIMIT 1
-     )
+     ), paid_order AS (
      UPDATE orders o
         SET deposit = o.deposit + link.paid_amount,
             payment_status = CASE
@@ -390,9 +405,13 @@ async function markPaid(row: LinkRow, payment: SumitPayment): Promise<void> {
             payment_method_id = COALESCE((SELECT id FROM card), o.payment_method_id),
             updated_at = now(), updated_by = $6
        FROM link
-      WHERE o.id = link.order_id AND o.deleted_at IS NULL`,
+      WHERE o.id = link.order_id AND o.deleted_at IS NULL
+      RETURNING 1
+     )
+     SELECT count(*)::int AS n FROM link`,
     [row.id, payment.ID, payment.DocumentID ?? 0, paid, total, SUMIT_EDITOR],
   );
+  if ((marked[0]?.n ?? 0) === 0) return false;
 
   // The SUMIT customer this payment landed on, kept for next time — only
   // where the client has none yet. A clash with another client's id is
@@ -406,6 +425,7 @@ async function markPaid(row: LinkRow, payment: SumitPayment): Promise<void> {
       )
       .catch(() => undefined);
   }
+  return true;
 }
 
 /**
@@ -434,14 +454,15 @@ export async function confirmReturn(token: string, paymentId: number | null): Pr
   const key = String(row.id);
   const now = Date.now();
   if ((askedRecently.get(key) ?? 0) > now - ASK_AGAIN_MS) return row.status;
-  askedRecently.set(key, now);
-  if (askedRecently.size > 500) askedRecently.clear();
   await assertPublicSumitAllowance();
   try {
-    const payment = await getPayment(paymentId);
+    const payment = await asPublicSumitCaller(() => getPayment(paymentId));
+    // Only once SUMIT has answered: a refused or failed call must not lock
+    // the link for the next ten minutes.
+    askedRecently.set(key, now);
+    if (askedRecently.size > 500) askedRecently.clear();
     if (!returnMatches(payment, row)) return row.status;
-    await markPaid(row, payment);
-    return "paid";
+    return (await markPaid(row, payment)) ? "paid" : row.status;
   } finally {
     await flushSumitCalls();
   }
@@ -461,8 +482,7 @@ export async function checkPaymentLink(id: number): Promise<PaymentLinkStatus | 
       : await listValidPayments(dayBefore(new Date(row.created_at)), new Date());
     const payment = payments.find((p) => paymentMatches(p, row));
     if (!payment) return row.status;
-    await markPaid(row, payment);
-    return "paid";
+    return (await markPaid(row, payment)) ? "paid" : row.status;
   } finally {
     await flushSumitCalls();
   }
@@ -491,8 +511,8 @@ export async function reconcileOpenLinks(): Promise<ReconcileResult> {
   try {
     ({ rows } = await getDb().query<LinkRow>(
       `SELECT * FROM payment_links
-        WHERE status = 'open' AND sumit_url IS NOT NULL
-          AND sumit_expires_at > now() - interval '1 day'
+        WHERE sumit_url IS NOT NULL AND sumit_expires_at > now() - interval '1 day'
+          AND (status = 'open' OR status = 'cancelled')
         ORDER BY created_at`,
     ));
   } catch (error) {
@@ -513,12 +533,22 @@ export async function reconcileOpenLinks(): Promise<ReconcileResult> {
       : { rows: [] };
     const claimed = new Set(taken.map((t) => Number(t.id)));
     let paid = 0;
+    // Cancelling a link does not close SUMIT's page, so a customer can still
+    // pay on it (v0.107): those are found by their token only — never by
+    // the loose fallback — and recorded, since the money has arrived.
+    const open = rows.filter((row) => row.status === "open");
     for (const row of rows) {
-      const payment = payments.find((p) => paymentMatches(p, row)) ?? looseMatch(payments, row, rows, claimed);
+      const payment =
+        payments.find((p) => paymentMatches(p, row)) ??
+        (row.status === "open" ? looseMatch(payments, row, open, claimed) : undefined);
       if (!payment) continue;
-      await markPaid(row, payment);
-      claimed.add(payment.ID);
-      paid += 1;
+      // One link's failure is not every later link's (v0.107).
+      try {
+        if (await markPaid(row, payment)) paid += 1;
+        claimed.add(payment.ID);
+      } catch (error) {
+        console.error(`Recording SUMIT payment ${payment.ID} on link ${row.id} failed:`, error);
+      }
     }
     return {
       open: rows.length,

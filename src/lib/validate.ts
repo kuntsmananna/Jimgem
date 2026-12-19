@@ -31,6 +31,13 @@ const SHORT_TEXT = 300;
 /** Larger than any order or expense this business will see, by orders of magnitude. */
 const MAX_MONEY = 10_000_000;
 const MAX_COUNT = 100_000;
+/** Postgres's int4 ceiling, which every id column is. */
+const MAX_ROW_ID = 2_147_483_647;
+
+/** A digit-string id within int4 — the form sends list ids as text. */
+function isIdText(value: string): boolean {
+  return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= MAX_ROW_ID;
+}
 
 const PAYMENT_STATUSES: readonly PaymentStatus[] = ["unpaid", "deposit", "paid", "comp", "net40"];
 const VAT_MODE_IDS: readonly VatMode[] = ["included", "added", "exempt"];
@@ -62,7 +69,14 @@ class Reader {
   /** Null for missing, null or an empty string — a box left blank. */
   optionalNumber(key: string, label: string, opts: { min?: number; max?: number; int?: boolean } = {}): number | null {
     const raw = this.body[key];
-    if (raw === undefined || raw === null || raw === "") return null;
+    // Whitespace is a box left blank too (v0.107): "   " read as 0, which
+    // for Delivery meant "we deliver, free" rather than "no delivery".
+    if (raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "")) return null;
+    // A plain decimal only — Number() also reads "0x1F" and "1e3", which
+    // no text box here produces.
+    if (typeof raw === "string" && !/^-?(\d+\.?\d*|\.\d+)$/.test(raw.trim())) {
+      throw new Invalid(`${label} should be a number.`);
+    }
     const value = typeof raw === "string" ? Number(raw.trim()) : raw;
     if (typeof value !== "number" || !Number.isFinite(value)) throw new Invalid(`${label} should be a number.`);
     if (opts.int && !Number.isInteger(value)) throw new Invalid(`${label} should be a whole number.`);
@@ -72,7 +86,8 @@ class Reader {
   }
 
   id(key: string, label: string): number | null {
-    return this.optionalNumber(key, label, { min: 1, int: true });
+    // Capped at Postgres's int4 (v0.107): a larger id was a 500, not a 400.
+    return this.optionalNumber(key, label, { min: 1, max: MAX_ROW_ID, int: true });
   }
 
   bool(key: string, label: string): boolean {
@@ -144,7 +159,7 @@ function run<T>(body: unknown, read: (r: Reader) => T): Parsed<T> {
 
 /** A row id from the URL — `/api/orders/abc` is a 400, not a query for NaN. */
 export function parseRowId(raw: string): number | null {
-  return /^\d+$/.test(raw) && Number(raw) > 0 && Number(raw) <= 2_147_483_647 ? Number(raw) : null;
+  return isIdText(raw) ? Number(raw) : null;
 }
 
 export function parseOrderInput(body: unknown): Parsed<OrderInput> {
@@ -159,7 +174,9 @@ export function parseOrderInput(body: unknown): Parsed<OrderInput> {
 
     return {
       date: r.date("date", "The date"),
-      customer: r.text("customer", "The customer's name"),
+      // Required on the server too (v0.107): the form refused a blank name,
+      // the route did not.
+      customer: nonEmpty(r.text("customer", "The customer's name"), "The customer's name"),
       clientId: r.id("clientId", "The client"),
       customerType: r.text("customerType", "The order type"),
       location: r.text("location", "The location"),
@@ -179,7 +196,7 @@ export function parseOrderInput(body: unknown): Parsed<OrderInput> {
       packageLines: r.list("packageLines", "Packages", 200).map((item) => {
         const line = new Reader(item);
         const packageTypeId = line.text("packageTypeId", "A package's size");
-        if (!/^\d+$/.test(packageTypeId)) throw new Invalid("A package has no size.");
+        if (!isIdText(packageTypeId)) throw new Invalid("A package has no size.");
         return {
           packageTypeId,
           quantity: line.number("quantity", "A package count", { min: 0, max: MAX_COUNT, int: true }),
@@ -187,12 +204,13 @@ export function parseOrderInput(body: unknown): Parsed<OrderInput> {
           flavors: line.list("flavors", "A package's flavours", 100).map((entry) => {
             const flavor = new Reader(entry);
             const flavorId = flavor.text("flavorId", "A flavour");
-            if (!/^\d+$/.test(flavorId)) throw new Invalid("A package has a flavour that isn't on the list.");
+            if (!isIdText(flavorId)) throw new Invalid("A package has a flavour that isn't on the list.");
             return {
               flavorId,
-              // Not held to whole numbers: a split typed as a percentage is
-              // resolved to units, and that need not land on an integer.
-              units: flavor.number("units", "A flavour's units", { min: 0, max: MAX_COUNT * 100 }),
+              // A split typed as a percentage can resolve to a fraction, so
+              // one is accepted — and rounded (v0.107), because the column
+              // is INTEGER and `'{13.5}'::int[]` was a 500, not a save.
+              units: Math.round(flavor.number("units", "A flavour's units", { min: 0, max: MAX_COUNT * 100 })),
             };
           }),
         };
@@ -444,10 +462,177 @@ export function parseSaleItems(raw: unknown): { presetId: number; qty: number }[
   for (const entry of raw) {
     const presetId = Number((entry as { presetId?: unknown })?.presetId);
     const qty = Number((entry as { qty?: unknown })?.qty);
-    if (!Number.isInteger(presetId) || presetId < 1 || !Number.isInteger(qty) || qty < 0 || qty > 1000) {
+    if (!Number.isInteger(presetId) || presetId < 1 || presetId > MAX_ROW_ID || !Number.isInteger(qty) || qty < 0 || qty > 1000) {
       return "A line in the basket isn't one.";
     }
     items.push({ presetId, qty });
   }
   return items;
+}
+
+/* ------------------------------------------------------------------ */
+/* v0.107: the routes that still read their bodies by hand.            */
+/* ------------------------------------------------------------------ */
+
+export type BatchInput =
+  | { action: "paymentStatus"; ids: number[]; status: PaymentStatus }
+  | { action: "productionStatus"; ids: number[]; status: string }
+  | { action: "duplicate" | "delete" | "restore"; ids: number[] };
+
+const BATCH_ACTIONS = ["paymentStatus", "productionStatus", "duplicate", "delete", "restore"] as const;
+
+/**
+ * The bulk bar's request. An action off the list is refused — the route
+ * used to fall through to delete for anything it did not recognise — and
+ * ids that are not row ids are refused rather than reaching Postgres.
+ * Whether a production status is a stage on the owner's list is the
+ * route's to check, since that list is in the database.
+ */
+export function parseBatchInput(body: unknown): Parsed<BatchInput> {
+  return run(body, (r) => {
+    const action = r.oneOf("action", "The action", BATCH_ACTIONS);
+    const raw = (body as Record<string, unknown>).ids;
+    if (!Array.isArray(raw) || raw.length === 0) throw new Invalid("No orders selected.");
+    if (raw.length > 1000) throw new Invalid("Too many orders selected at once.");
+    const ids = raw.map((id) => {
+      const n = typeof id === "number" ? id : typeof id === "string" && isIdText(id) ? Number(id) : NaN;
+      if (!Number.isInteger(n) || n < 1 || n > MAX_ROW_ID) throw new Invalid("An order in the selection isn't one.");
+      return n;
+    });
+    if (action === "paymentStatus") return { action, ids, status: r.oneOf("status", "Payment", PAYMENT_STATUSES) };
+    if (action === "productionStatus") return { action, ids, status: nonEmpty(r.text("status", "The status"), "The status") };
+    return { action, ids };
+  });
+}
+
+export interface ClientFields {
+  name: string;
+  phone: string;
+  email: string;
+  source: string;
+  notes: string;
+  expectedUpdatedAt?: string;
+}
+
+export function parseClientInput(body: unknown): Parsed<ClientFields> {
+  return run(body, (r) => {
+    const stamp = r.text("expectedUpdatedAt", "The version");
+    return {
+      name: nonEmpty(r.text("name", "The name"), "A client's name").trim(),
+      phone: r.text("phone", "The phone"),
+      email: r.text("email", "The email"),
+      source: r.text("source", "Where they came from", LONG_TEXT),
+      notes: r.text("notes", "Notes", LONG_TEXT),
+      ...(stamp ? { expectedUpdatedAt: stamp } : {}),
+    };
+  });
+}
+
+/** `{ archive: true|false }`, strictly — `"false"` used to archive. */
+export function readArchive(body: unknown): boolean | null {
+  if (!isObject(body) || !("archive" in body)) return null;
+  return body.archive === true ? true : body.archive === false ? false : null;
+}
+
+/** A CSS colour as the pickers send it — hex, or a name or rgb() typed by hand. */
+const COLOR = /^[#a-zA-Z0-9(),.%\s-]{1,40}$/;
+
+function color(r: Reader, key: string, label: string): string {
+  const value = r.text(key, label, 20);
+  if (!COLOR.test(value)) throw new Invalid(`${label} isn't a colour.`);
+  return value;
+}
+
+export type SettingsInput =
+  | { resource: "flavors"; value: { name: string; colorGlow: string; colorBase: string; colorShadow: string; isAlcoholic: boolean } }
+  | { resource: "package-types"; value: { name: string; unitsPerPackage: number } }
+  | { resource: "payment-methods" | "expense-categories"; value: { name: string } }
+  | { resource: "order-types"; value: { name: string; color: string; icon: string | null } }
+  | { resource: "stages"; value: { label: string; color: string; countsAsIncome: boolean; isFinal: boolean } }
+  | { resource: "displays" | "deliveries"; value: { name: string; price: number } }
+  | {
+      resource: "presets";
+      value: { name: string; packageTypeId: number; price: number | null; flavors: { flavorId: number; share: number }[] };
+    };
+
+/**
+ * A Settings list row, read for the list it belongs to (v0.107). They used
+ * `Number(...)` and `!!`, so a price of "abc" was NaN, a package of 0 units
+ * zeroed every order that used it, and a blank name was stored. Null for a
+ * resource this does not cover (ingredients have their own parser).
+ */
+export function parseSettingsInput(resource: string, body: unknown): Parsed<SettingsInput> | null {
+  const name = (r: Reader) => nonEmpty(r.text("name", "The name"), "The name").trim();
+  switch (resource) {
+    case "flavors":
+      return run(body, (r) => ({
+        resource,
+        value: {
+          name: name(r),
+          colorGlow: color(r, "colorGlow", "The glow colour"),
+          colorBase: color(r, "colorBase", "The base colour"),
+          colorShadow: color(r, "colorShadow", "The shadow colour"),
+          isAlcoholic: r.bool("isAlcoholic", "Alcoholic"),
+        },
+      }));
+    case "package-types":
+      return run(body, (r) => ({
+        resource,
+        value: { name: name(r), unitsPerPackage: r.number("unitsPerPackage", "Units per package", { min: 1, max: MAX_COUNT, int: true }) },
+      }));
+    case "payment-methods":
+    case "expense-categories":
+      return run(body, (r) => ({ resource, value: { name: name(r) } }));
+    case "order-types":
+      return run(body, (r) => {
+        const icon = r.text("icon", "The icon", 60);
+        return { resource, value: { name: name(r), color: color(r, "color", "The colour"), icon: icon || null } };
+      });
+    case "stages":
+      return run(body, (r) => ({
+        resource,
+        value: {
+          label: nonEmpty(r.text("label", "The name"), "The name").trim(),
+          color: color(r, "color", "The colour"),
+          countsAsIncome: r.bool("countsAsIncome", "Counts as income"),
+          isFinal: r.bool("isFinal", "Finished"),
+        },
+      }));
+    case "displays":
+    case "deliveries":
+      return run(body, (r) => ({
+        resource,
+        value: { name: name(r), price: r.optionalNumber("price", "The price", { min: 0, max: MAX_MONEY }) ?? 0 },
+      }));
+    case "presets":
+      return run(body, (r) => {
+        const flavors = r.list("flavors", "The recipe", 100).map((entry) => {
+          const f = new Reader(entry);
+          return {
+            flavorId: f.number("flavorId", "A flavour", { min: 1, max: MAX_ROW_ID, int: true }),
+            share: f.number("share", "A flavour's share", { min: 0, max: 100 }),
+          };
+        });
+        return {
+          resource,
+          value: {
+            name: name(r),
+            packageTypeId: r.number("packageTypeId", "The package", { min: 1, max: MAX_ROW_ID, int: true }),
+            // Blank is "no set price" — the line falls back to the tiers.
+            price: r.optionalNumber("price", "The price", { min: 0, max: MAX_MONEY }),
+            flavors,
+          },
+        };
+      });
+    default:
+      return null;
+  }
+}
+
+/** bcrypt reads only the first 72 bytes; a longer password would silently be cut. */
+export function passwordProblem(password: unknown): string | null {
+  if (typeof password !== "string") return "A password should be text.";
+  if (password.length < 8) return "A password needs at least 8 characters.";
+  if (new TextEncoder().encode(password).length > 72) return "A password can be 72 characters at most.";
+  return null;
 }

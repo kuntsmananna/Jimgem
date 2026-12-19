@@ -10,6 +10,9 @@ import {
 import { getSession } from "@/lib/session";
 import { refuseNonAdmin } from "@/lib/guard";
 import { ROLES, type Role } from "@/lib/roles";
+import { NotFoundError } from "@/lib/db";
+import { badRequest, readJson } from "@/lib/requestBody";
+import { parseRowId, passwordProblem } from "@/lib/validate";
 
 export const runtime = "nodejs";
 
@@ -28,15 +31,18 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/settin
   if (refusal) return refusal;
 
   const { id } = await ctx.params;
-  const numericId = Number(id);
-  const body = await request.json();
+  const numericId = parseRowId(id);
+  if (numericId === null) return badRequest("No such account.");
+  const raw = await readJson(request);
+  if (raw instanceof NextResponse) return raw;
+  if (typeof raw !== "object" || raw === null) return badRequest("The request didn't carry what this needs.");
+  const body = raw as Record<string, unknown>;
 
   try {
-    if (body.password) {
-      if (String(body.password).length < 8) {
-        return NextResponse.json({ error: "A password needs 8 characters or more." }, { status: 400 });
-      }
-      await resetStaffPassword(numericId, body.password);
+    if (body.password !== undefined && body.password !== "") {
+      const problem = passwordProblem(body.password);
+      if (problem) return badRequest(problem);
+      await resetStaffPassword(numericId, body.password as string);
       await signOutElsewhere(numericId);
       return NextResponse.json({ ok: true });
     }
@@ -49,21 +55,28 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/settin
       return NextResponse.json(staff);
     }
     if (body.email !== undefined) {
-      const email = String(body.email).trim();
+      const email = typeof body.email === "string" ? body.email.trim() : "";
       // Empty clears it — back to username-only; anything else must look
       // like an address so a typo is caught here, not at the next sign-in.
       if (email && !EMAIL.test(email)) {
         return NextResponse.json({ error: "That doesn't look like an email address." }, { status: 400 });
       }
-      // No session is ended: an email is a second way in, not a credential
-      // reset, so adding one should not sign the person out.
-      return NextResponse.json(await updateStaffEmail(numericId, email));
+      // Adding an address ends no session — it is a second way in. Taking
+      // one away or replacing it does (v0.107): clearing a leaver's Google
+      // address is revoking a way in, and their open browser should go too.
+      const { previousEmail, ...staff } = await updateStaffEmail(numericId, email);
+      if (previousEmail && previousEmail !== staff.email) await signOutElsewhere(numericId);
+      return NextResponse.json(staff);
     }
-    const staff = await updateStaffName(numericId, body.name);
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    if (!name) return badRequest("Give them a name.");
+    if (name.length > 100) return badRequest("That name is too long.");
+    const staff = await updateStaffName(numericId, name);
     return NextResponse.json(staff);
   } catch (error) {
     // Not a 500: the database did exactly what it was asked, and the
     // answer is a sentence the panel can print.
+    if (error instanceof NotFoundError) return NextResponse.json({ error: error.message }, { status: 404 });
     if (error instanceof LastAdminError) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }

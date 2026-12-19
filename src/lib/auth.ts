@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { cache } from "react";
 import { getDb, isMissingColumn } from "./db";
 import type { Role } from "./roles";
 import { getSession } from "./session";
@@ -173,7 +174,15 @@ export async function startSession(account: StaffAccount): Promise<void> {
  * an admin. No session, or an account since deleted, is `null` too, and
  * every caller treats that as "not an admin", so the failure is closed.
  */
-export async function currentRole(): Promise<Role | null> {
+export const currentRole = cache(readCurrentRole);
+
+/*
+ * Asked once per request (v0.107): the layout, the page and each guard
+ * all ask, and each asking was a database round trip. React's `cache` is
+ * per server render, so a change made in another request is still seen at
+ * the next one.
+ */
+async function readCurrentRole(): Promise<Role | null> {
   try {
     const session = await getSession();
     if (!session.userId) return null;

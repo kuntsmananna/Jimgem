@@ -82,6 +82,12 @@ export const MIGRATIONS: MigrationEntry[] = [
   { id: "043", title: "Week plan", script: "scripts/migrate-043-task-plan.sql", markers: [{ index: "tasks_plan_date_idx" }] },
   { id: "043b", title: "Expenses from SUMIT", script: "scripts/migrate-043-sumit-expenses.sql", markers: [{ index: "expenses_sumit_document_idx" }] },
   { id: "044", title: "Working hours per day", script: "scripts/migrate-044-plan-days.sql", markers: [{ table: "plan_days" }] },
+  {
+    id: "045",
+    title: "Audit fixes",
+    script: "scripts/migrate-045-audit-fixes.sql",
+    markers: [{ table: "site_order_claims" }, { trigger: ["record_revision", "plan_days"] }],
+  },
 ];
 
 export type MigrationState = "applied" | "missing" | "data-only";

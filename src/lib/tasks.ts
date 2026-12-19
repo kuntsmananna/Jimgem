@@ -1,4 +1,4 @@
-import { getDb, isMissingTable, reportMissingTable } from "./db";
+import { getDb, isMissingTable, NotFoundError, reportMissingTable } from "./db";
 import { getStaff } from "./settings";
 import { isoStamp } from "./stamp";
 
@@ -192,7 +192,7 @@ export async function updateTask(id: number, input: TaskInput, editor?: string):
     ),
     getStaff(),
   ]);
-  if (rows.length === 0) throw new Error(`No task ${id}.`);
+  if (rows.length === 0) throw new NotFoundError(`No task ${id}.`);
   return mapTask(rows[0], new Map(staff.map((person) => [person.id, person.name])));
 }
 
@@ -202,6 +202,10 @@ export async function deleteTask(id: number): Promise<void> {
 }
 
 /** The other direction, for that Undo. */
-export async function restoreTask(id: number): Promise<void> {
-  await getDb().query("UPDATE tasks SET deleted_at = NULL WHERE id = $1", [id]);
+export async function restoreTask(id: number): Promise<boolean> {
+  const { rows } = await getDb().query(
+    "UPDATE tasks SET deleted_at = NULL WHERE id = $1 AND deleted_at IS NOT NULL RETURNING id",
+    [id],
+  );
+  return rows.length > 0;
 }

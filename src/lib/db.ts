@@ -114,3 +114,14 @@ export async function reportMissingTable(table: string, migration: string): Prom
     console.error(`Missing table ${table} — run ${migration} against that database.`);
   }
 }
+
+/**
+ * An UPDATE or DELETE that matched no row (v0.107). Routes answer it with
+ * a 404 rather than the 500 a `mapX(rows[0])` on nothing used to throw.
+ */
+export class NotFoundError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NotFoundError";
+  }
+}

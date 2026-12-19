@@ -13,7 +13,7 @@ interface VatViewValue {
   /** What one order contributes under the current view. */
   forOrder: (order: Order | OrderInput) => number;
   /** The same for an expense, which stores its net alongside its amount. */
-  forExpense: (expense: { amount: number; netAmount: number }) => number;
+  forExpense: (expense: { amount: number; netAmount: number; grossAmount?: number }) => number;
   /** The same for an event's takings, which carry their net beside them. */
   forEvent: (event: { takings: number; netTakings: number }) => number;
 }
@@ -49,7 +49,7 @@ export function VatViewProvider({ view, children }: { view: VatView; children: R
         // business registered holds both exempt and VAT-inclusive orders,
         // so there is no single divisor for the month.
         forOrder: (order) => (view === "net" ? orderNet(order) : orderTotal(order)),
-        forExpense: (expense) => (view === "net" ? expense.netAmount : expense.amount),
+        forExpense: (expense) => (view === "net" ? expense.netAmount : (expense.grossAmount ?? expense.amount)),
         forEvent: (event) => (view === "net" ? event.netTakings : event.takings),
       }}
     >

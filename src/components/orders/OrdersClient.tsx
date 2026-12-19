@@ -1,5 +1,6 @@
 "use client";
 
+import { dateOfIso, useTodayIso } from "@/components/useToday";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -299,7 +300,8 @@ export function OrdersClient({
     Read once per render rather than per call, so every scope boundary and
     every total on this pass is measured from the same instant.
   */
-  const today = new Date();
+  const todayDay = useTodayIso();
+  const today = dateOfIso(todayDay);
   const range = scopeRange(scope, today);
   const previous = previousRange(scope, today);
   const scopeLabel = SCOPES.find((s) => s.id === scope)?.label ?? "";
@@ -312,6 +314,14 @@ export function OrdersClient({
    */
   const source = view === "kanban" ? byMethod : filtered;
   const inScope = searching ? source : source.filter((o) => inRange(o.date, range));
+  /*
+   * What a bulk action acts on: the ticked rows still on screen in the
+   * table (v0.107). A row ticked and then filtered out of view, or left
+   * ticked while on the board, stayed in the set and was deleted or
+   * re-statused with the rest, unseen.
+   */
+  const visibleKeys = new Set(view === "table" ? inScope.map((o) => o.key) : []);
+  const picked = new Set([...selectedKeys].filter((key) => visibleKeys.has(key)));
 
   // The summary describes exactly the list on screen, against the same
   // list one window back, in whichever VAT convention the nav is set to.
@@ -334,8 +344,8 @@ export function OrdersClient({
   // in scope: a reminder that hid behind the filters would not remind.
   // Not redone per keystroke: it reads every order.
   const soon = useMemo(
-    () => (money ? dueSoon(orders, stageIndex, new Date()) : []),
-    [money, orders, stageIndex],
+    () => (money ? dueSoon(orders, stageIndex, dateOfIso(todayDay)) : []),
+    [money, orders, stageIndex, todayDay],
   );
   const totals = totalOf(inScope, unitsPerPackage, stageIndex, forOrder);
   const previousTotals = totalOf(
@@ -510,7 +520,7 @@ export function OrdersClient({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...body,
-        ids: Array.from(selectedKeys).map(Number),
+        ids: Array.from(picked).map(Number),
       }),
     });
     setBatchBusy(false);
@@ -520,7 +530,10 @@ export function OrdersClient({
       setBatchNote(error);
       return false;
     }
-    const result = await response.json();
+    const result = (await response.json().catch(() => ({ succeeded: 0, failed: 0 }))) as {
+      succeeded: number;
+      failed: number;
+    };
     // Report partial success rather than silently dropping the failures.
     setBatchNote(
       result.failed > 0
@@ -544,7 +557,7 @@ export function OrdersClient({
    * they are what Undo has to restore.
    */
   async function batchDelete() {
-    const ids = Array.from(selectedKeys).map(Number);
+    const ids = Array.from(picked).map(Number);
     const count = ids.length;
     // No Undo offered for a delete that did not happen.
     if (!(await runBatch({ action: "delete" }, "deleted"))) return;
@@ -1042,10 +1055,10 @@ export function OrdersClient({
           pushes the table down the moment you tick a row, moving the very
           rows you are selecting.
         */}
-        {selectedKeys.size > 0 && (
+        {picked.size > 0 && (
           <div className="pointer-events-none fixed inset-x-0 bottom-6 z-40 flex justify-center px-6 max-md:bottom-24">
             <div className="pointer-events-auto flex items-center gap-2 rounded-full bg-black px-4 py-2 text-cream shadow-2xl">
-              <span className="text-sm font-semibold">{selectedKeys.size} selected</span>
+              <span className="text-sm font-semibold">{picked.size} selected</span>
 
               <span className="mx-1 h-5 w-px bg-cream/25" />
               <BatchSelect

@@ -152,6 +152,7 @@ export function useColumnWidths(ids: readonly string[]) {
       const onUp = () => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
         document.body.style.cursor = "";
         document.body.style.userSelect = "";
         /*
@@ -182,6 +183,9 @@ export function useColumnWidths(ids: readonly string[]) {
       document.body.style.userSelect = "none";
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
+      // A drag the browser takes over (a touch turning into a scroll) ends
+      // with this instead, and left the body locked to a resize cursor.
+      window.addEventListener("pointercancel", onUp);
       setDragging(base);
     },
     [widths, ids],

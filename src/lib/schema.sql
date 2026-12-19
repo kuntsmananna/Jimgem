@@ -178,7 +178,7 @@ ALTER TABLE clients ADD COLUMN IF NOT EXISTS source TEXT;
 --
 -- A mirror rather than a live read for two reasons. /accounting/documents/
 -- list/ filters by type and date only -- there is no customer filter and no
--- "modified since" -- so a per-client view has to bucket a window locally;
+-- "modified since" -- so a per-client view has to bucket a window locally,
 -- and nothing on a render path may call SUMIT, the same rule the Google
 -- Sheet follows. Sync is a date window plus an upsert on document_id
 -- Every call made to SUMIT, because the plan meters them: 250 a month,
@@ -644,9 +644,9 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE INDEX IF NOT EXISTS tasks_open_idx ON tasks (done_at NULLS FIRST, created_at DESC)
   WHERE deleted_at IS NULL;
 
--- The list's own order: open first, newest at the top of each half
-CREATE INDEX IF NOT EXISTS tasks_open_idx ON tasks (done_at NULLS FIRST, created_at DESC)
-  WHERE deleted_at IS NULL;
+-- The week plan's days (migration 043)
+CREATE INDEX IF NOT EXISTS tasks_plan_date_idx ON tasks (plan_date)
+  WHERE deleted_at IS NULL AND plan_date IS NOT NULL;
 
 -- Which "what's new" popups each login has already dismissed. A table of
 -- its own rather than a column on staff, because staff is watched by
@@ -834,3 +834,16 @@ CREATE TABLE IF NOT EXISTS plan_days (
   updated_at TIMESTAMPTZ(3) NOT NULL DEFAULT now(),
   updated_by TEXT
 );
+
+-- One order per website order (migration 045, word for word) -- the
+-- intake claims the site's id here before it creates anything
+CREATE TABLE IF NOT EXISTS site_order_claims (
+  site_order_id TEXT PRIMARY KEY,
+  order_id INTEGER REFERENCES orders(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- A SUMIT payment pays one link (migration 045 builds it only when no two
+-- links already share an id)
+CREATE UNIQUE INDEX IF NOT EXISTS payment_links_sumit_payment_idx
+  ON payment_links (sumit_payment_id) WHERE sumit_payment_id IS NOT NULL;
