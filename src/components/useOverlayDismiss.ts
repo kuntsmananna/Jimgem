@@ -10,6 +10,11 @@ export function overlayOpen(): boolean {
   return openCount > 0;
 }
 
+/** How many overlays are open — the depth of the innermost one. */
+export function overlayDepth(): number {
+  return openCount;
+}
+
 /** Where the page was when the first of them opened. */
 let lockedAt = 0;
 

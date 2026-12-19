@@ -258,6 +258,8 @@ export function parseOrderPatch(
       ["notes", "Notes", LONG_TEXT],
     ];
     for (const [key, label, max] of text) if (r.has(key)) out[key] = r.text(key, label, max);
+    // Clearing the name from the table would leave an order nobody can find.
+    if (out.customer !== undefined) out.customer = nonEmpty(out.customer as string, "The customer's name");
     if (r.has("date")) out.date = r.date("date", "The date");
     const counts: [EditableField, string][] = [
       ["guests", "Guests"],

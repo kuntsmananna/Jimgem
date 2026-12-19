@@ -68,6 +68,19 @@ export function resetColumnWidths() {
   widthStore.write(null);
 }
 
+/** Not a column id: the list of columns dragged by hand, in the same stored object. */
+const SIZED_KEY = "_sized";
+
+function parseSized(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const list = (JSON.parse(raw) as Record<string, unknown>)[SIZED_KEY];
+    return Array.isArray(list) ? list.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 /** What a column with no stored width of its own is given. */
 const DEFAULT_WIDTH = 100;
 
@@ -114,6 +127,13 @@ export function useColumnWidths(ids: readonly string[]) {
   const raw = useSyncExternalStore(widthStore.subscribe, widthStore.read, () => null);
   const stored = useMemo(() => parse(raw, ids), [raw, ids]);
   /**
+   * The columns somebody has dragged themselves, kept beside the widths
+   * under `SIZED_KEY`. The table hands its spare room to one column, and
+   * that must never be a column whose own width was chosen by hand — a
+   * drag on it would only move the room around and change nothing drawn.
+   */
+  const sized = useMemo(() => parseSized(raw), [raw]);
+  /**
    * The live value while a handle is being pulled. Held here rather than
    * written through on every pointer move, which would hit storage sixty
    * times a second and re-render every subscriber with it.
@@ -125,7 +145,8 @@ export function useColumnWidths(ids: readonly string[]) {
   const headRef = useRef<HTMLTableRowElement>(null);
 
   const startResize = useCallback(
-    (id: string, event: React.PointerEvent) => {
+    /** `drawnWidth` is what the column shows now, where that is more than its stored width. */
+    (id: string, event: React.PointerEvent, drawnWidth?: number) => {
       event.preventDefault();
       const startX = event.clientX;
       /*
@@ -142,7 +163,7 @@ export function useColumnWidths(ids: readonly string[]) {
             Math.round((cells[at] as HTMLElement | undefined)?.getBoundingClientRect().width ?? 100),
           ]),
         );
-      const startWidth = base[id] ?? MIN_WIDTH;
+      const startWidth = drawnWidth ?? base[id] ?? MIN_WIDTH;
       let latest = base;
 
       const onMove = (move: PointerEvent) => {
@@ -169,7 +190,10 @@ export function useColumnWidths(ids: readonly string[]) {
             return {};
           }
         })();
-        widthStore.write(JSON.stringify({ ...stored, ...latest }));
+        const sizedBefore = parseSized(widthStore.read());
+        widthStore.write(
+          JSON.stringify({ ...stored, ...latest, [SIZED_KEY]: [...new Set([...sizedBefore, id])] }),
+        );
         setDragging(null);
       };
 
@@ -201,7 +225,7 @@ export function useColumnWidths(ids: readonly string[]) {
     resetColumnWidths();
   }, []);
 
-  return { widths, headRef, startResize, reset };
+  return { widths, sized, headRef, startResize, reset };
 }
 
 /**

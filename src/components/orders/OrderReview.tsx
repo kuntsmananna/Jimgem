@@ -17,7 +17,7 @@ import type { Flavor, PackageType } from "@/lib/settings";
 import { count } from "@/lib/money";
 import { EventTypeChip } from "./EventTypeChip";
 import { StageChip } from "./StageChip";
-import { extraSlots } from "./OrdersTable";
+import { extraSlots } from "./extraSlots";
 import { GroupLabel } from "./OrderSheet";
 import { PackedUnits } from "./PackageLineEditor";
 import { usePaymentMethods } from "./PaymentMethodsContext";

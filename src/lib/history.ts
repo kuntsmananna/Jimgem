@@ -9,6 +9,9 @@ import { isoStamp } from "./stamp";
  * complete: a batch action, a migration and an UPDATE typed into the Neon
  * console all record themselves. Nothing here writes to it.
  */
+/** Rows past which the change log's size is estimated rather than counted. */
+const ESTIMATE_FROM = 50_000;
+
 export interface RecentChange {
   /** `row_revisions.id` — the log's own key, and the row's React key. */
   id: string;
@@ -33,6 +36,8 @@ export interface History {
   changes: RecentChange[];
   /** How much is on record, and since when. */
   total: number;
+  /** True once the log is big enough that `total` is the planner's estimate. */
+  totalIsEstimate?: boolean;
   since: string | null;
 }
 
@@ -90,8 +95,15 @@ export async function getHistory(limit = 12): Promise<History> {
         changed_by: string | null;
         changed: Record<string, [unknown, unknown]> | null;
       }>(`SELECT * FROM recent_changes LIMIT $1`, [limit]),
-      db.query<{ total: string; since: string | null }>(
-        `SELECT count(*) AS total, min(recorded_at) AS since FROM row_revisions`,
+      // Exact while the log is small; past ESTIMATE_FROM rows the planner's
+      // own count, since a full count(*) of a log that only grows ran on
+      // every render of Settings. The oldest row comes off the index.
+      db.query<{ total: string; since: string | null; estimated: boolean }>(
+        `SELECT CASE WHEN c.reltuples > ${ESTIMATE_FROM} THEN c.reltuples::bigint
+                     ELSE (SELECT count(*) FROM row_revisions) END AS total,
+                c.reltuples > ${ESTIMATE_FROM} AS estimated,
+                (SELECT recorded_at FROM row_revisions ORDER BY recorded_at LIMIT 1) AS since
+           FROM pg_class c WHERE c.oid = 'row_revisions'::regclass`,
       ),
     ]);
 
@@ -111,6 +123,7 @@ export async function getHistory(limit = 12): Promise<History> {
           .map(([field, [before, after]]) => `${field.replace(/_/g, " ")}: ${show(before)} → ${show(after)}`),
       })),
       total: Number(extent.rows[0]?.total ?? 0),
+      totalIsEstimate: Boolean(extent.rows[0]?.estimated),
       since: isoStamp(extent.rows[0]?.since) || null,
     };
   } catch (error) {

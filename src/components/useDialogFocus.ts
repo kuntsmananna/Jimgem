@@ -21,10 +21,37 @@ const FOCUSABLE =
  * its key events up through the Modal, which would otherwise pull focus
  * out of the sheet and back into the form underneath.
  */
+// The element focused now and the one before it, for the whole page. The
+// box reaches this hook through a callback ref, so its effect runs after
+// an `autoFocus` field inside it has already taken focus — reading
+// `document.activeElement` then names that field, not the button that
+// opened the dialog, and closing it dropped focus on <body>. The element
+// before the current one is the opener in exactly that case.
+let focusedNow: HTMLElement | null = null;
+let focusedBefore: HTMLElement | null = null;
+if (typeof document !== "undefined") {
+  document.addEventListener(
+    "focusin",
+    (event) => {
+      if (!(event.target instanceof HTMLElement) || event.target === focusedNow) return;
+      focusedBefore = focusedNow;
+      focusedNow = event.target;
+    },
+    true,
+  );
+}
+
+function openerFor(box: HTMLElement): HTMLElement | null {
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (active && active !== document.body && !box.contains(active)) return active;
+  if (active && box.contains(active) && focusedBefore && !box.contains(focusedBefore)) return focusedBefore;
+  return null;
+}
+
 export function useDialogFocus(box: HTMLElement | null) {
   useEffect(() => {
     if (!box) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const opener = openerFor(box);
     if (!box.contains(document.activeElement)) box.focus({ preventScroll: true });
     return () => {
       if (opener && opener.isConnected) opener.focus({ preventScroll: true });

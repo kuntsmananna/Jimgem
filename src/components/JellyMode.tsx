@@ -66,8 +66,11 @@ const MOTION_GAIN = 65;
 /** A phone's turning (°/s) into the jelly's push (px/s²). */
 const TURN_GAIN = 2.5;
 
+/** Somebody who asked their system for less motion gets none, even with the switch on. */
+const LESS_MOTION = "(prefers-reduced-motion: reduce)";
+
 function holdingStill(): boolean {
-  if (overlayOpen()) return true;
+  if (overlayOpen() || matchesNow(LESS_MOTION)) return true;
   const active = document.activeElement;
   return active instanceof HTMLElement && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
 }
@@ -77,8 +80,24 @@ type Piece = { el: Element; x: number; y: number; width: number; height: number 
 const offScreen = (r: DOMRect) =>
   r.width === 0 || r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth;
 
+/**
+ * How long a measurement of the pieces stands. Measuring is a
+ * `querySelectorAll` and a `getBoundingClientRect` per match — hundreds of
+ * them — and it happens between frames that are writing transforms, so
+ * every pass forced a fresh layout. A ripple every 90ms did that ten
+ * times a second; now it is done a few times a second at most, and again
+ * at once after a scroll or a resize, which are what move pieces.
+ */
+const MEASURE_MS = 400;
+let measured: { at: number; pieces: Piece[] } | null = null;
+const forgetPieces = () => {
+  measured = null;
+};
+
 /** Every piece that is on screen, with its centre and size. */
 function onScreen(): Piece[] {
+  const now = performance.now();
+  if (measured && now - measured.at < MEASURE_MS) return measured.pieces;
   const out: Piece[] = [];
   for (const el of document.querySelectorAll(JIGGLY)) {
     const r = el.getBoundingClientRect();
@@ -86,6 +105,7 @@ function onScreen(): Piece[] {
     if (r.width > MAX_PIECE || r.height > MAX_PIECE) continue;
     out.push({ el, x: r.left + r.width / 2, y: r.top + r.height / 2, width: r.width, height: r.height });
   }
+  measured = { at: now, pieces: out };
   return out;
 }
 
@@ -164,8 +184,13 @@ export function JellyModeProvider({ children }: { children: ReactNode }) {
       }
     };
     document.addEventListener("pointermove", onMove, { passive: true });
+    document.addEventListener("scroll", forgetPieces, { capture: true, passive: true });
+    window.addEventListener("resize", forgetPieces);
     return () => {
       document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("scroll", forgetPieces, { capture: true });
+      window.removeEventListener("resize", forgetPieces);
+      forgetPieces();
       document.documentElement.classList.remove("jelly-on");
     };
   }, [on]);

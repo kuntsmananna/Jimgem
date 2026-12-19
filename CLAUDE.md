@@ -1964,7 +1964,8 @@ and offers no "+ Hours" (`getPlanHours` answers `available: false`).
 ### v0.106 — expenses from SUMIT
 
 **Run `scripts/migrate-043-sumit-expenses.sql` before switching it on**
-(`expenses.sumit_document_id` and a unique index). Nothing else changes
+(`expenses.sumit_document_id` and a unique index; listed as **043b** in
+Settings → Data → Migrations, since 043 is also the week plan's). Nothing else changes
 until `SUMIT_EXPENSE_IMPORT_FROM` is set, so shipping the code is safe.
 
 - **`importSumitExpenses`** (`sumitExpenses.ts`) books every mirrored
@@ -2039,6 +2040,62 @@ trigger to every watched table (a database rebuilt from `schema.sql` plus
   an inline cell unchanged writes nothing; the expense form asks before
   discarding; a popup closes on the veil only when the press began there;
   `currentRole` is cached per request.
+
+### v0.108 — the rest of the audit
+
+No migration. What `FULL_AUDIT.md` still listed as open after v0.107:
+
+- **The Sheet import books expenses into `expenses`** (the shape migration
+  018 gave the earlier ones: the 1st of the month, a category of the same
+  name made on first use, VAT by the registration date), keyed on
+  `expenses.sheet_key`. They had been going to `legacy_expense_items`,
+  which nothing reads — reported as imported and shown nowhere. Keys
+  already in that table are skipped, not booked now: if any were typed in
+  by hand meanwhile, booking them would count them twice.
+- **A Sheet row is checked against what was imported from its number**
+  (the Sheet's own date and description — `orders.details`, never edited
+  here). A row whose content was imported from another row counts as
+  present; a row whose number now holds a *different* order is reported as
+  moved and not imported, so inserting a row above old orders can neither
+  skip new ones silently nor import old ones twice.
+- **Focus returns to what opened a popup** even when an `autoFocus` field
+  took it first (`useDialogFocus` remembers the element focused before).
+- **The Orders table's spare room skips a column that was dragged by
+  hand** (`_sized` beside the widths in storage), so Customer can be
+  resized; a drag starts from the width the column is drawn at.
+- **Jelly mode measures its pieces at most every 400ms** (and again after a
+  scroll or resize), not on every ripple, and **holds still under
+  `prefers-reduced-motion`**.
+- **Errors shown on admin screens are ours or SUMIT's**: `publicMessage`
+  in `src/lib/publicError.ts` passes on `SumitError` (every SUMIT failure),
+  the budget errors, `PaymentLinkError` and a revoked Google token, and
+  logs anything else behind a plain sentence. A failed cash sale no longer
+  says "card".
+- **One polling hook**, `usePoll` (`src/components/usePoll.ts`): the
+  register's card wait, the seller's self-service list and the customer's
+  proof screen. One tick at a time, none while the page is hidden, the
+  latest callback through a ref, and stopped for good. The proof screen
+  slows to every 30s after ten minutes and stops after two hours.
+- **A staff save is always version-guarded** — by what it sent, else by
+  the version its stored money was read at — so an admin's repricing in
+  between is a 409, not undone. A save to a deleted order is a **404**,
+  not a 409 (`staleOrGone` in `orders.ts`).
+- **Two quick inline edits on one row no longer refuse each other**: the
+  patch answers with the new `updatedAt`, which the table sends next.
+- **Calendar**: a sync that read an order before it was saved again
+  leaves it to the newer sync, and a Gems calendar deleted in Google drops
+  the connection to "connect again" rather than failing every night.
+- **Undo**: a no-op no longer extends the coalescing window; opening or
+  folding a package is not a step (`replace`); ⌘Z does nothing to a form
+  while a popup is open over it.
+- **Hide mode** takes its own blur off an element that stops showing
+  money (`data-money="auto"`); **HoverCard** opens on keyboard focus,
+  closes on Escape and blur, and keeps itself on screen by its real height.
+- New events get a **shop token from `randomBytes`**, not the column's
+  `md5(random())` default; `db:seed` no longer adds the flavours twice;
+  the change log's size is estimated past 50,000 rows; `extraSlots` is
+  its own module, so `/prep` does not import the Orders table; the events
+  409 says to reload.
 
 ## Data-fetching conventions
 

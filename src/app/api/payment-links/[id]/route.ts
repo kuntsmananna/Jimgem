@@ -4,6 +4,7 @@ import { currentEditor } from "@/lib/editor";
 import { cancelPaymentLink, checkPaymentLink } from "@/lib/paymentLinks";
 import { parseRowId } from "@/lib/validate";
 import { badRequest, readJson } from "@/lib/requestBody";
+import { publicMessage } from "@/lib/publicError";
 
 export const runtime = "nodejs";
 
@@ -29,7 +30,7 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/payment
     try {
       return NextResponse.json({ status: await checkPaymentLink(id) });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "SUMIT did not answer.";
+      const message = publicMessage(error, "Payment link check failed", "something went wrong on our side.");
       return NextResponse.json({ error: `Could not ask SUMIT: ${message}` }, { status: 502 });
     }
   }

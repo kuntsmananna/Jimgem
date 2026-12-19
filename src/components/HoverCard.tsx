@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useCoarsePointer } from "./useMediaQuery";
 import { useCloseOnScroll, usePopoverDismiss } from "./useOverlayDismiss";
@@ -109,11 +109,40 @@ export function HoverCard({
   usePopoverDismiss(coarse && at !== null, anchor, () => setAt(null));
   // Placed once at fixed coordinates, so a scroll would strand it.
   useCloseOnScroll(at !== null, () => setAt(null));
+  const id = useId();
+  /*
+   * `height` is a guess made before the card exists. Once it has drawn,
+   * its real height keeps it on screen: a card taller than its guess hung
+   * off the bottom edge with its last rows unreadable.
+   */
+  const card = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const box = card.current;
+    if (!box || !at) return;
+    const real = box.offsetHeight;
+    const top = Math.max(GAP, Math.min(at.top, window.innerHeight - real - GAP));
+    if (top !== at.top) box.style.top = `${top}px`;
+  }, [at]);
 
   return (
     <div
       ref={anchor}
       className={className}
+      aria-describedby={at !== null ? id : undefined}
+      // From the keyboard too: a Tab onto something inside opens the card
+      // the pointer would have, and leaving or Escape puts it away. Only a
+      // keyboard focus (:focus-visible) — a click that happens to focus a
+      // button inside must not open it under the cursor as well.
+      onFocus={(e) => {
+        if (coarse || !(e.target instanceof HTMLElement) || !e.target.matches(":focus-visible")) return;
+        setAt(position(e.currentTarget.getBoundingClientRect(), width, height, placement));
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setAt(null);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && at !== null) setAt(null);
+      }}
       onMouseEnter={(e) => {
         if (coarse) return;
         setAt(position(e.currentTarget.getBoundingClientRect(), width, height, placement));
@@ -135,6 +164,8 @@ export function HoverCard({
       {at !== null &&
         createPortal(
           <div
+            ref={card}
+            id={id}
             role="tooltip"
             style={{ left: at.left, top: at.top, width }}
             className={`motion-fade pointer-events-none fixed z-50 rounded-card border p-4 shadow-xl ${

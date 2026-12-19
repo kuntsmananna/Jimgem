@@ -5,8 +5,6 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   formatOrderDate,
   orderWeekday,
-  hasDelivery,
-  displayCount,
   isBooked,
   orderFlavorUnits,
   orderTotal,
@@ -18,7 +16,8 @@ import {
   type OrderInput,
 } from "@/lib/orderTypes";
 import type { ContentPreset, Flavor, PackageType } from "@/lib/settings";
-import { BadgeCheck, HandPlatter, Info, Pencil, Sparkles, Truck, UserRound, type LucideIcon } from "lucide-react";
+import { Info, Pencil, UserRound } from "lucide-react";
+import { extraSlots } from "./extraSlots";
 import { useOrderType, useOrderTypes } from "@/components/OrderTypesContext";
 import { useStageMap } from "@/components/ProductionStagesContext";
 import { HoverCard } from "@/components/HoverCard";
@@ -172,14 +171,17 @@ export function OrdersTable({
   // Memoised because the hook holds it as a dependency of its own; a fresh
   // array every render would re-parse the stored widths on each pass.
   const visibleIds = useMemo(() => visible.map((column) => column.id), [visible]);
-  const { widths: pinned, headRef, startResize, reset } = useColumnWidths(visibleIds);
+  const { widths: pinned, sized, headRef, startResize, reset } = useColumnWidths(visibleIds);
   /*
    * A table whose columns have been dragged is as wide as they add up to,
    * which on a big screen stopped it well short of the page (v0.78.1). The
    * room left over goes to the Customer column — the one with the most
    * text to show — rather than being shared out across all of them, which
    * is what made a column dragged narrower barely move. The stored widths
-   * are untouched; this is only what is drawn.
+   * are untouched; this is only what is drawn. Once Customer has been
+   * dragged itself the room goes to the last column nobody has sized —
+   * left on Customer, its own handle only moved room around and changed
+   * nothing on screen.
    */
   const scroller = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(0);
@@ -195,9 +197,10 @@ export function OrdersTable({
     const used = visibleIds.reduce((sum, id) => sum + (pinned[id] ?? 0), 0);
     // `pr-6 pl-5` on the table are the shadow's room, so not slack.
     const slack = room - 44 - used;
-    const taker = visibleIds.includes("customer") ? "customer" : visibleIds[visibleIds.length - 1];
+    const free = visibleIds.filter((id) => !sized.includes(id) && !FIXED_COLUMNS.includes(id));
+    const taker = free.includes("customer") ? "customer" : free[free.length - 1];
     return slack > 0 && taker ? { ...pinned, [taker]: (pinned[taker] ?? 0) + slack } : pinned;
-  }, [pinned, room, visibleIds]);
+  }, [pinned, room, visibleIds, sized]);
   /*
     The labels over the header: one per run of neighbouring columns in the
     same group, spanning however many of them are on screen — so hiding
@@ -213,16 +216,33 @@ export function OrdersTable({
     return runs;
   }, [visible]);
 
+  /*
+   * The version each row was last saved at from here. The table is drawn
+   * from props that refresh a moment after a save, so a second quick edit
+   * on the same row sent the version the first had just replaced, and the
+   * two refused each other with a 409. Whichever is later — this or the
+   * props — is the row as it stands. ISO stamps compare as strings.
+   */
+  const savedAt = useRef(new Map<string, string>());
+  const versionOf = (order: Order) => {
+    const ours = savedAt.current.get(order.key);
+    return ours && ours > order.updatedAt ? ours : order.updatedAt;
+  };
+
   async function saveField(order: Order, patch: Partial<OrderInput>) {
     // Every order is a DB row since the import change, so a single-field
     // patch is all the API needs — no full-row replace, no override path.
     // `expectedUpdatedAt` is the version this row was rendered from: an
     // inline edit is quick, but the page it sits on can be an hour old.
-    const { error: failure } = await sendWrite("order", `/api/orders/${encodeURIComponent(order.key)}`, {
+    const { response, error: failure } = await sendWrite("order", `/api/orders/${encodeURIComponent(order.key)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: "patch", ...patch, expectedUpdatedAt: order.updatedAt }),
+      body: JSON.stringify({ mode: "patch", ...patch, expectedUpdatedAt: versionOf(order) }),
     });
+    if (response?.ok && !failure) {
+      const body = (await response.json().catch(() => null)) as { updatedAt?: unknown } | null;
+      if (typeof body?.updatedAt === "string") savedAt.current.set(order.key, body.updatedAt);
+    }
     // A refused edit is announced rather than swallowed: the cell has
     // already shown the new value, so saying nothing would leave a number
     // on screen that isn't in the database. `onChanged` re-reads the row
@@ -341,7 +361,7 @@ export function OrdersTable({
                   role="separator"
                   aria-orientation="vertical"
                   aria-label={`Resize the ${label || id} column`}
-                  onPointerDown={(event) => startResize(id, event)}
+                  onPointerDown={(event) => startResize(id, event, widths?.[id])}
                   onDoubleClick={reset}
                   title="Drag to resize · double-click to reset"
                   className={`absolute top-0 right-0 z-10 flex h-full w-2 cursor-col-resize justify-center opacity-0 transition hover:opacity-100 ${
@@ -689,36 +709,6 @@ function TypeMark({ value, onEdit }: { value: string; onEdit: () => void }) {
       </button>
     </Tip>
   );
-}
-
-/**
- * The four extras an order can carry, each with its mark, how many, what a
- * hover says and what the phone's card writes. Stated once so the table's
- * slots and the card's chips cannot disagree about what an order needs —
- * `hasDelivery` and `displayCount` are the predicates everything else uses.
- */
-export function extraSlots(
-  order: Pick<Order, "displays" | "waitresses" | "kosher" | "deliveryCost">,
-): { icon: LucideIcon; on: number; label: string; short: string }[] {
-  const displays = displayCount(order.displays);
-  const waitresses = order.waitresses ?? 0;
-  const delivery = hasDelivery(order);
-  return [
-    {
-      icon: Sparkles,
-      on: displays,
-      label: displays ? `Display × ${displays}` : "No display",
-      short: `${displays} display${displays === 1 ? "" : "s"}`,
-    },
-    {
-      icon: HandPlatter,
-      on: waitresses,
-      label: waitresses ? `Waitresses × ${waitresses}` : "No waitresses",
-      short: `${waitresses} waitress${waitresses === 1 ? "" : "es"}`,
-    },
-    { icon: BadgeCheck, on: order.kosher ? 1 : 0, label: order.kosher ? "Kosher" : "Not kosher", short: "Kosher" },
-    { icon: Truck, on: delivery ? 1 : 0, label: delivery ? "Delivery" : "No delivery — collected", short: "Delivery" },
-  ];
 }
 
 /**

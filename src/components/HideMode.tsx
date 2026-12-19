@@ -43,11 +43,21 @@ export function useHideMode() {
  * sign and the figure as two of them side by side; nothing deeper is read.
  */
 function markElement(el: Element | null) {
-  if (!el || el.hasAttribute("data-money")) return;
+  if (!el) return;
+  // Marked here as "auto", apart from the inputs that say `data-money`
+  // themselves: only ours is taken off again, when the element's text no
+  // longer holds a figure — a cell that went from "₪1,200" to "—" used to
+  // stay blurred for as long as it was on screen.
+  const mark = el.getAttribute("data-money");
+  if (mark !== null && mark !== AUTO) return;
   let text = "";
   for (const child of el.childNodes) if (child.nodeType === Node.TEXT_NODE) text += child.nodeValue;
-  if (text.includes("₪") && /\d/.test(text)) el.setAttribute("data-money", "");
+  const money = text.includes("₪") && /\d/.test(text);
+  if (money && mark === null) el.setAttribute("data-money", AUTO);
+  else if (!money && mark === AUTO) el.removeAttribute("data-money");
 }
+
+const AUTO = "auto";
 
 function markMoney(root: Node) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -70,10 +80,14 @@ export function HideModeProvider({ initial, children }: { initial: boolean; chil
     const observer = new MutationObserver((records) => {
       for (const record of records) {
         if (record.type === "characterData") markElement(record.target.parentElement);
-        else
+        else {
+          // The element whose children changed: a text node taken away can
+          // be what made it money.
+          if (record.target instanceof Element) markElement(record.target);
           record.addedNodes.forEach((node) =>
             node.nodeType === Node.TEXT_NODE ? markElement(node.parentElement) : markMoney(node),
           );
+        }
       }
     });
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });

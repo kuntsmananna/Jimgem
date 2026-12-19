@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { importFromSheet } from "@/lib/sheetImport";
 import { refuseNonAdmin } from "@/lib/guard";
+import { publicMessage } from "@/lib/publicError";
 
 /**
  * Pulls Sheet rows the DB hasn't seen yet. Triggered from Settings, never
@@ -17,7 +18,7 @@ export async function POST() {
   try {
     return NextResponse.json(await importFromSheet(spreadsheetId));
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Import failed.";
+    const message = publicMessage(error, "Sheet import failed", "The import failed. Details are in the server log.");
     return NextResponse.json({ error: message }, { status: 502 });
   }
 }

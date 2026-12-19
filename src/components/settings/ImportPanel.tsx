@@ -9,6 +9,7 @@ interface ImportResult {
   ordersImported: number;
   ordersAlreadyPresent: number;
   ordersUndated: number;
+  ordersMoved?: number;
   expenseItemsImported: number;
   expenseItemsAlreadyPresent: number;
 }
@@ -69,13 +70,20 @@ export function ImportPanel() {
       {result && (
         <p className="mt-3 text-xs font-semibold text-ink">
           Imported {plural(result.ordersImported, "order", "orders")} and{" "}
-          {plural(result.expenseItemsImported, "expense amount", "expense amounts")}.
+          {plural(result.expenseItemsImported, "expense", "expenses")}.
           <span className="font-medium text-ink-soft">
             {" "}
             {result.ordersAlreadyPresent + result.expenseItemsAlreadyPresent} already present, left alone.
             {result.ordersUndated > 0 &&
               ` ${plural(result.ordersUndated, "sheet row has", "sheet rows have")} no date and can't be imported.`}
           </span>
+          {(result.ordersMoved ?? 0) > 0 && (
+            <span className="mt-1 block text-amber-800">
+              {plural(result.ordersMoved ?? 0, "sheet row now holds", "sheet rows now hold")} a different order
+              than the one imported from it — a row was added or removed above. Not imported: add{" "}
+              {(result.ordersMoved ?? 0) === 1 ? "it" : "them"} by hand if they&apos;re new.
+            </span>
+          )}
         </p>
       )}
       {error && <p className="mt-3 text-xs font-semibold text-red-700">{error}</p>}

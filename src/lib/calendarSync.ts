@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { getDb, isMissingTable, reportMissingTable } from "./db";
+import { isoStamp } from "./stamp";
 import { getOrders } from "./orders";
 import { getDeliveryOptions, getDisplayOptions, getFlavors, getPackageTypes, getProductionStages } from "./settings";
 import { stageMap, type Order } from "./orderTypes";
@@ -194,12 +195,28 @@ export async function disconnectCalendar(staffId: number): Promise<void> {
  * on an event that was deleted brings it back, because the body carries
  * its status.
  */
+/**
+ * The Gems calendar itself is gone from the person's Google account — they
+ * deleted it there. Every later write would fail the same way, so the
+ * connection is dropped to "connect again" (which makes a fresh calendar)
+ * rather than retried and failed every night: deleting it may well have
+ * been how they meant to stop it.
+ */
+class CalendarGoneError extends Error {
+  constructor() {
+    super("The Gems orders calendar was deleted from Google. Connect again to make a new one.");
+    this.name = "CalendarGoneError";
+  }
+}
+
 async function putEvent(accessToken: string, calendarId: string, event: CalendarEventBody): Promise<void> {
   const base = `/calendars/${encodeURIComponent(calendarId)}/events`;
   const path = `${base}/${event.id}`;
   let response = await google(accessToken, "PUT", path, event);
   if (response.status === 404) {
     response = await google(accessToken, "POST", base, event);
+    // A create with our own id can only 404 when the calendar is missing.
+    if (response.status === 404) throw new CalendarGoneError();
     if (response.status === 409) response = await google(accessToken, "PUT", path, event);
   }
   if (!response.ok) throw await failure(response, "event write");
@@ -315,11 +332,22 @@ async function syncOne(
     const hashes = new Map(stored.map((row) => [row.order_id, row.content_hash]));
 
     const changed = orders
-      .map((order) => ({ orderId: Number(order.key), events: orderEvents(order, ctx) }))
+      .map((order) => ({ orderId: Number(order.key), events: orderEvents(order, ctx), updatedAt: order.updatedAt }))
       .map((entry) => ({ ...entry, hash: eventsHash(entry.events) }))
       .filter((entry) => hashes.get(entry.orderId) !== entry.hash);
 
-    await inBatches(changed, async ({ orderId, events, hash }) => {
+    await inBatches(changed, async ({ orderId, events, hash, updatedAt }) => {
+      // Two syncs can run at once (one per save, from after()). One that
+      // read an order before it was saved again would otherwise write the
+      // old event — and its fingerprint — over the newer one, and nothing
+      // would notice until the order changed again. So an order that has
+      // moved on since this sync read it is left to the sync that read the
+      // new version.
+      const { rows: now } = await db.query<{ updated_at: string }>(
+        "SELECT updated_at FROM orders WHERE id = $1",
+        [orderId],
+      );
+      if (now[0] && isoStamp(now[0].updated_at) !== updatedAt) return;
       for (const event of events) await putEvent(accessToken, connection.calendar_id, event);
       // An order written before may have had a delivery event that it no
       // longer has (delivery switched off, or its time cleared) — take it
@@ -349,7 +377,7 @@ async function syncOne(
     const message = error instanceof Error ? error.message : "Calendar sync failed.";
     // A withdrawn token is not going to start working again: drop it, so
     // the pane says "connect again" and later syncs stop trying.
-    const revoked = error instanceof RefreshRevokedError;
+    const revoked = error instanceof RefreshRevokedError || error instanceof CalendarGoneError;
     await db
       .query(
         `UPDATE calendar_connections SET last_error = $2${revoked ? ", refresh_token = NULL" : ""} WHERE staff_id = $1`,

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { syncSumitDocuments } from "@/lib/sumitSync";
 import { refuseNonAdmin } from "@/lib/guard";
+import { publicMessage } from "@/lib/publicError";
 
 // A full-history pull fetches details per revenue document, which is well
 // past the default serverless timeout.
@@ -23,7 +24,7 @@ export async function POST(request: NextRequest) {
   try {
     return NextResponse.json(await syncSumitDocuments(typeof windowDays === "number" ? { windowDays } : {}));
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Sync failed.";
+    const message = publicMessage(error, "SUMIT sync failed", "The sync failed. Details are in the server log.");
     return NextResponse.json({ error: message }, { status: 502 });
   }
 }

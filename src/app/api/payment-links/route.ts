@@ -5,6 +5,7 @@ import { createPaymentLink, getLinksForOrder, PaymentLinkError } from "@/lib/pay
 import { ORDER_LINK_KINDS, paymentPageUrl, type PaymentLinkKind } from "@/lib/paymentLinkTypes";
 import { parseRowId } from "@/lib/validate";
 import { badRequest, readJson } from "@/lib/requestBody";
+import { publicMessage } from "@/lib/publicError";
 
 export const runtime = "nodejs";
 
@@ -52,8 +53,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ link: { ...link, url: paymentPageUrl(origin, link.token) } });
   } catch (error) {
     if (error instanceof PaymentLinkError) return badRequest(error.message);
-    const message = error instanceof Error ? error.message : "SUMIT did not answer.";
-    console.error("Payment link failed:", error);
+    const message = publicMessage(error, "Payment link failed", "something went wrong on our side.");
     // SUMIT's own sentence is the useful part (Billing not enabled, the
     // budget spent), so it is passed on rather than replaced.
     return NextResponse.json({ error: `SUMIT refused the link: ${message}` }, { status: 502 });

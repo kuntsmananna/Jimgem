@@ -22,7 +22,7 @@ export async function PUT(request: NextRequest, ctx: RouteContext<"/api/events/[
   try {
     await updateEvent(id, parsed.value, await currentEditor(), typeof expected === "string" ? expected : undefined);
   } catch (error) {
-    if (error instanceof StaleWriteError) return NextResponse.json({ error: error.message }, { status: 409 });
+    if (error instanceof StaleWriteError) return NextResponse.json({ error: `${error.message} Reload to see their version, then make your change again.` }, { status: 409 });
     throw error;
   }
   return NextResponse.json({ ok: true });

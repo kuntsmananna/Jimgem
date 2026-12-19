@@ -1,4 +1,4 @@
-import { getDb } from "./db";
+import { getDb, NotFoundError } from "./db";
 import { isoStamp } from "./stamp";
 import {
   type OrderDisplay,
@@ -91,17 +91,30 @@ export class StaleWriteError extends Error {
   }
 }
 
+/**
+ * Why a guarded write matched no row: the order is gone (deleted, or never
+ * was), which is a 404, or it is there and moved on, which is the 409 the
+ * caller can recover from by reloading. Asked only after a write failed,
+ * so the common path costs nothing.
+ */
+async function staleOrGone(id: number): Promise<Error> {
+  const { rows } = await getDb().query("SELECT 1 FROM orders WHERE id = $1 AND deleted_at IS NULL", [id]);
+  return rows.length === 0
+    ? new NotFoundError("This order has been deleted. Reload to see the list as it is now.")
+    : new StaleWriteError("order");
+}
+
 /** Patches individual fields on one order, leaving its content lines untouched. */
 export async function updateOrderFields(
   id: number,
   patch: Partial<Record<EditableField, string | number | boolean | null>>,
   expectedUpdatedAt?: string,
   editor?: string,
-): Promise<void> {
+): Promise<string | null> {
   const entries = (Object.entries(patch) as [EditableField, string | number | boolean | null][]).filter(
     ([field]) => field in COLUMN_FOR_FIELD,
   );
-  if (entries.length === 0) return;
+  if (entries.length === 0) return null;
 
   const db = getDb();
   const assignments = entries.map(([field], i) => `${COLUMN_FOR_FIELD[field]} = $${i + 2}`);
@@ -112,12 +125,15 @@ export async function updateOrderFields(
   // caller having to fake a timestamp to get through.
   const guard = expectedUpdatedAt ? ` AND updated_at = ${bind(values, expectedUpdatedAt)}` : "";
   const { rows } = await db.query(
-    `UPDATE orders SET ${assignments.join(", ")}, updated_at = now(), updated_by = ${editorAt} WHERE id = $1 AND deleted_at IS NULL${guard} RETURNING id`,
+    `UPDATE orders SET ${assignments.join(", ")}, updated_at = now(), updated_by = ${editorAt} WHERE id = $1 AND deleted_at IS NULL${guard} RETURNING id, updated_at`,
     values,
   );
   // No row matched: either it moved on (the guard) or it has been
   // deleted, and either way the edit was made against a copy that is gone.
-  if (rows.length === 0) throw new StaleWriteError("order");
+  if (rows.length === 0) throw await staleOrGone(id);
+  // The new version, so a second quick edit on the same row can send it
+  // rather than the one the page was drawn with (which is now stale).
+  return isoStamp((rows[0] as { updated_at: string }).updated_at);
 }
 
 interface DbOrderRow {
@@ -345,12 +361,12 @@ const MONEY_COLUMNS =
  * whole-order read because that is all it needs — there is no point
  * fetching the package lines and their flavours to copy a deposit across.
  */
-export async function getOrderMoney(id: number): Promise<StoredMoney | null> {
+export async function getOrderMoney(id: number): Promise<(StoredMoney & { updatedAt: string }) | null> {
   const { rows } = await getDb().query<
     DbOrderRow & { lines: { package_type_id: number; package_price: number | null }[] }
   >(
     // The lines' copied preset prices ride along in the same round trip.
-    `SELECT ${MONEY_COLUMNS},
+    `SELECT ${MONEY_COLUMNS}, updated_at,
             COALESCE((SELECT json_agg(json_build_object('package_type_id', l.package_type_id,
                                                        'package_price', l.package_price)
                                       ORDER BY l.position)
@@ -379,6 +395,7 @@ export async function getOrderMoney(id: number): Promise<StoredMoney | null> {
       packageTypeId: String(line.package_type_id),
       packagePrice: line.package_price === null ? null : Number(line.package_price),
     })),
+    updatedAt: isoStamp(row.updated_at),
   };
 }
 
@@ -694,7 +711,7 @@ export async function updateOrder(
      SELECT * FROM updated_order`,
     values,
   );
-  if (rows.length === 0) throw new StaleWriteError("order");
+  if (rows.length === 0) throw await staleOrGone(id);
   return mapDbOrder(rows[0], input.packageLines, input.displays);
 }
 

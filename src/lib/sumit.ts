@@ -28,15 +28,23 @@ interface SumitCredentials {
   APIKey: string;
 }
 
+/**
+ * A failure SUMIT reported, or the call to it failed in a way worth
+ * saying in words: what the admin screens pass on (Billing not switched
+ * on, the budget spent, a timeout). Anything that is not one of these is
+ * our own fault and is logged, not shown — see `publicError.ts`.
+ */
+export class SumitError extends Error {}
+
 function credentials(): SumitCredentials {
   const companyId = process.env.SUMIT_COMPANY_ID;
   const apiKey = process.env.SUMIT_API_KEY;
   if (!companyId || !apiKey) {
-    throw new Error("SUMIT_COMPANY_ID and SUMIT_API_KEY are not set. See .env.local.example.");
+    throw new SumitError("SUMIT_COMPANY_ID and SUMIT_API_KEY are not set. See .env.local.example.");
   }
   const id = Number(companyId);
   if (!Number.isFinite(id)) {
-    throw new Error(`SUMIT_COMPANY_ID must be numeric, got "${companyId}".`);
+    throw new SumitError(`SUMIT_COMPANY_ID must be numeric, got "${companyId}".`);
   }
   return { CompanyID: id, APIKey: apiKey };
 }
@@ -83,7 +91,7 @@ export async function sumitPost<T>(path: string, body: Record<string, unknown> =
     if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
       recordSumitCall(endpoint, false, "timed out");
       await flushSumitCalls();
-      throw new Error(`SUMIT ${path} did not answer within ${SUMIT_TIMEOUT_MS / 1000} seconds.`);
+      throw new SumitError(`SUMIT ${path} did not answer within ${SUMIT_TIMEOUT_MS / 1000} seconds.`);
     }
     throw error;
   }
@@ -95,7 +103,7 @@ export async function sumitPost<T>(path: string, body: Record<string, unknown> =
     // there may be nothing left to wait for the record of the call that
     // caused it — and a failed call is metered like any other.
     await flushSumitCalls();
-    throw new Error(message);
+    throw new SumitError(message);
   }
 
   let envelope: SumitEnvelope<T>;
@@ -105,14 +113,14 @@ export async function sumitPost<T>(path: string, body: Record<string, unknown> =
     // Answered, so metered, but not with JSON — recorded like any failure.
     recordSumitCall(endpoint, false, "answer was not JSON");
     await flushSumitCalls();
-    throw new Error(`SUMIT ${path} answered with something that is not JSON.`);
+    throw new SumitError(`SUMIT ${path} answered with something that is not JSON.`);
   }
   const status = String(envelope.Status);
   if (status !== "Success" && status !== "0") {
     const detail = envelope.UserErrorMessage ?? envelope.TechnicalErrorDetails ?? "no detail given";
     recordSumitCall(endpoint, false, detail);
     await flushSumitCalls();
-    throw new Error(`SUMIT ${path} failed (${status}): ${detail}`);
+    throw new SumitError(`SUMIT ${path} failed (${status}): ${detail}`);
   }
 
   // Counted now, written to the log in the background — see
@@ -442,7 +450,7 @@ export async function beginPaymentRedirect(input: {
     ExpirationHours: input.expirationHours,
     SendUpdateByEmailAddress: input.emailReceiptTo || null,
   });
-  if (!data?.RedirectURL) throw new Error("SUMIT returned no payment page address.");
+  if (!data?.RedirectURL) throw new SumitError("SUMIT returned no payment page address.");
   return data.RedirectURL;
 }
 

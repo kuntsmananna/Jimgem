@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { runSumitProbe } from "@/lib/sumitProbe";
 import { refuseNonAdmin } from "@/lib/guard";
+import { publicMessage } from "@/lib/publicError";
 
 /**
  * Read-only SUMIT reconnaissance, triggered from Settings → Data. Writes
@@ -22,12 +23,15 @@ export async function POST(request: Request) {
   }
 
   // A full history pull is a lot of pages; the caller can narrow it.
-  const { dateFrom } = (await request.json().catch(() => ({}))) as { dateFrom?: string };
+  const { dateFrom } = ((await request.json().catch(() => null)) ?? {}) as { dateFrom?: unknown };
+  if (dateFrom !== undefined && (typeof dateFrom !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateFrom))) {
+    return NextResponse.json({ error: "dateFrom has to be a date, YYYY-MM-DD." }, { status: 400 });
+  }
 
   try {
     return NextResponse.json({ report: await runSumitProbe(dateFrom ? { dateFrom } : {}) });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Probe failed.";
+    const message = publicMessage(error, "SUMIT probe failed", "The probe failed. Details are in the server log.");
     return NextResponse.json({ error: message }, { status: 502 });
   }
 }

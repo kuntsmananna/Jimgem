@@ -286,9 +286,17 @@ export function OrderForm({
     (next: OrderInput) => setForm((state) => ({ ...state, draft: next })),
     [setForm],
   );
+  // Opening or folding a package, or flipping its units/percent view, is
+  // not an edit to the order: it changes the present without becoming a
+  // step, or ⌘Z spent its first press re-opening a package.
+  const replaceForm = form.replace;
   const setLines = useCallback(
-    (next: DraftPackageLine[]) => setForm((state) => ({ ...state, lines: next })),
-    [setForm],
+    (next: DraftPackageLine[]) => {
+      const write = <S,>(state: S) => ({ ...state, lines: next });
+      if (onlyViewChanged(lines, next)) replaceForm(write);
+      else setForm(write);
+    },
+    [setForm, replaceForm, lines],
   );
   const setManual = useCallback(
     (next: ReadonlySet<AmountKey>) => setForm((state) => ({ ...state, manual: next })),
@@ -939,4 +947,25 @@ function PhoneFooter({
       </div>
     </div>
   );
+}
+
+/** Package-line fields that say how a line is shown, not what is ordered. */
+const VIEW_KEYS = new Set(["folded", "mode"]);
+
+/** Whether `next` differs from `previous` only in how its lines are shown. */
+function onlyViewChanged(previous: DraftPackageLine[], next: DraftPackageLine[]): boolean {
+  if (previous === next || previous.length !== next.length) return false;
+  let viewMoved = false;
+  for (let at = 0; at < next.length; at++) {
+    const a = previous[at] as unknown as Record<string, unknown>;
+    const b = next[at] as unknown as Record<string, unknown>;
+    if (a === b) continue;
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    for (const key of keys) {
+      if (Object.is(a[key], b[key])) continue;
+      if (!VIEW_KEYS.has(key)) return false;
+      viewMoved = true;
+    }
+  }
+  return viewMoved;
 }

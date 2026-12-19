@@ -30,7 +30,7 @@ export function HistoryPanel({ history }: { history: History }) {
       <div className="flex items-start gap-2">
         <p className="text-xs text-ink-soft">
           {history.available
-            ? `${history.total.toLocaleString()} changes on record${
+            ? `${history.totalIsEstimate ? "About " : ""}${history.total.toLocaleString()} changes on record${
                 history.since ? ` since ${dayText(history.since)}` : ""
               }.`
             : "Not built yet."}

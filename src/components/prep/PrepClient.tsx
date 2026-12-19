@@ -24,7 +24,7 @@ import { Segmented } from "@/components/orders/OrderSheet";
 import { FigureTile } from "@/components/FigureTile";
 import { EmptyState } from "@/components/EmptyState";
 import { EventTypeChip } from "@/components/orders/EventTypeChip";
-import { extraSlots } from "@/components/orders/OrdersTable";
+import { extraSlots } from "@/components/orders/extraSlots";
 import { shoppingList, type FlavorRecipe, type Ingredient } from "@/lib/foodCost";
 import { ShoppingList } from "./ShoppingList";
 import { PANE } from "./pane";

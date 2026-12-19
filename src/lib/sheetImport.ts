@@ -9,7 +9,15 @@
  * Re-import is additive and non-destructive: a Sheet row that has already
  * been imported is skipped outright, so edits made in the dashboard are
  * never overwritten by a later import. Idempotency comes from
- * `orders.sheet_row` and `legacy_expense_items.sheet_key` (see schema.sql).
+ * `orders.sheet_row` and `expenses.sheet_key` (see schema.sql).
+ *
+ * A row number is only an identity while nobody inserts a row above it,
+ * so each imported order is also checked against what its row says now:
+ * the Sheet's own date and description, which `orders.details` keeps
+ * untouched. A row whose content belongs to an order imported from a
+ * different row is "already present"; a row whose number is taken by a
+ * different order is reported as moved and left for a person, never
+ * imported over the top of another order or a second time.
  *
  * Every Sheet *reader* lives in this module, and nothing else imports it.
  * That is what keeps "no render path touches the Sheet" true structurally
@@ -28,6 +36,7 @@ import {
 import { parseOrderDetails } from "./flavorParser";
 import { MONTH_NAMES_HE, EXPENSE_CATEGORY_COLUMNS, type SheetExpenseItem } from "./financials";
 import type { PaymentStatus } from "./orderTypes";
+import { israelTodayIso } from "./israelTime";
 
 const ORDERS_TAB = "הזמנות (באחריות אביב)";
 const EXPENSE_TAB = "מעקב הוצאות (באחריות אנה)";
@@ -42,6 +51,12 @@ export interface ImportResult {
    * importing them would only add orders nothing can place in time.
    */
   ordersUndated: number;
+  /**
+   * Rows whose number belongs to a different, already-imported order —
+   * the Sheet had a row inserted or removed above them. Not imported:
+   * a person has to check them.
+   */
+  ordersMoved: number;
   expenseItemsImported: number;
   expenseItemsAlreadyPresent: number;
 }
@@ -330,6 +345,24 @@ function numberOr<T extends number | null>(overridden: string | null | undefined
   return overridden != null ? Number(overridden) : parsed;
 }
 
+/**
+ * What a Sheet row is, as far as telling two rows apart goes: its date and
+ * its description, both of which the import stores untouched (`details`
+ * is never edited from the dashboard). Null when the description is blank
+ * — a date alone matches half a busy month, so such a row is trusted by
+ * its number as before.
+ */
+function fingerprint(dayMonth: string | null, details: string): string | null {
+  const text = details.trim().replace(/\s+/g, " ");
+  if (dayMonth === null || text === "") return null;
+  return `${dayMonth}|${text}`;
+}
+
+function sheetDayMonth(sheetDate: string): string | null {
+  const iso = toIsoDate(sheetDate, 2000);
+  return iso === null ? null : `${Number(iso.slice(8, 10))}/${Number(iso.slice(5, 7))}`;
+}
+
 async function importOrders(spreadsheetId: string, year: number) {
   const db = getDb();
   const [sheetOrders, overrides, { rows: existingRows }] = await Promise.all([
@@ -338,10 +371,19 @@ async function importOrders(spreadsheetId: string, year: number) {
     // Deliberately *not* filtered by deleted_at: an imported order that
     // someone deleted on purpose must stay imported, or the next run would
     // simply bring it back. Every other read of orders filters them out.
-    db.query<{ sheet_row: number }>("SELECT sheet_row FROM orders WHERE sheet_row IS NOT NULL"),
+    db.query<{ sheet_row: number; day_month: string; details: string | null }>(
+      `SELECT sheet_row, to_char(date, 'FMDD/FMMM') AS day_month, details
+         FROM orders WHERE sheet_row IS NOT NULL`,
+    ),
   ]);
 
-  const alreadyImportedRows = new Set(existingRows.map((row) => row.sheet_row));
+  const printAtRow = new Map<number, string | null>();
+  const importedPrints = new Set<string>();
+  for (const row of existingRows) {
+    const print = fingerprint(row.day_month, row.details ?? "");
+    printAtRow.set(row.sheet_row, print);
+    if (print !== null) importedPrints.add(print);
+  }
 
   const pending: {
     order: SheetOrder;
@@ -350,9 +392,22 @@ async function importOrders(spreadsheetId: string, year: number) {
   }[] = [];
   let alreadyPresent = 0;
   let undated = 0;
+  let moved = 0;
 
   for (const order of sheetOrders) {
-    if (alreadyImportedRows.has(order.sheetRow)) {
+    const print = fingerprint(sheetDayMonth(order.date), order.details);
+    if (printAtRow.has(order.sheetRow)) {
+      const stored = printAtRow.get(order.sheetRow) ?? null;
+      // Same order as before, or one of the two has no description to
+      // compare by: the row number is all there is, as it always was.
+      if (stored === null || print === null || stored === print) alreadyPresent++;
+      // Its content is an order imported from another row: it moved here.
+      else if (importedPrints.has(print)) alreadyPresent++;
+      // A different order sits on a row number already used.
+      else moved++;
+      continue;
+    }
+    if (print !== null && importedPrints.has(print)) {
       alreadyPresent++;
       continue;
     }
@@ -398,57 +453,83 @@ async function importOrders(spreadsheetId: string, year: number) {
     );
   }
 
-  return { imported: pending.length, alreadyPresent, undated };
+  return { imported: pending.length, alreadyPresent, undated, moved };
 }
 
-async function importExpenses(spreadsheetId: string) {
+/**
+ * Sheet expenses become ordinary `expenses` rows, the same shape
+ * migration 018 gave the ones imported before it: dated the 1st of their
+ * month (the finest grain the Sheet has), in a category of the same name
+ * (made on first use), VAT exempt before registration and included at the
+ * current rate after. They used to land in `legacy_expense_items`, which
+ * nothing has read since 018 — reported as imported and shown nowhere.
+ * One statement, keyed on `expenses.sheet_key`, whose unique index covers
+ * deleted rows too, so deleting an imported expense keeps it deleted.
+ */
+async function importExpenses(spreadsheetId: string, year: number) {
   const db = getDb();
-  const [months, { rows: existingRows }] = await Promise.all([
-    readSheetExpenses(spreadsheetId),
-    db.query<{ sheet_key: string }>("SELECT sheet_key FROM legacy_expense_items"),
-  ]);
+  const months = await readSheetExpenses(spreadsheetId);
+  const items = months.flatMap((month) => month.items.map((item) => ({ month: month.month, item })));
+  if (items.length === 0) return { imported: 0, alreadyPresent: 0 };
 
-  const alreadyImported = new Set(existingRows.map((row) => row.sheet_key));
-
-  const pending = months.flatMap((month) =>
-    month.items
-      .filter((item) => !alreadyImported.has(item.key))
-      .map((item) => ({ month: month.month, item })),
-  );
-  const alreadyPresent = months.reduce((sum, month) => sum + month.items.length, 0) - pending.length;
-
-  if (pending.length > 0) {
-    await db.query(
-      `INSERT INTO legacy_expense_items (sheet_key, month, category_name, amount, description)
+  const { rows } = await db.query<{ id: number }>(
+    `WITH input AS (
        SELECT * FROM unnest($1::text[], $2::int[], $3::text[], $4::numeric[], $5::text[])
-       ON CONFLICT (sheet_key) DO NOTHING`,
-      [
-        pending.map((p) => p.item.key),
-        pending.map((p) => p.month),
-        pending.map((p) => p.item.category),
-        pending.map((p) => p.item.amount),
-        pending.map((p) => p.item.description),
-      ],
-    );
-  }
+         AS t(sheet_key, month, category_name, amount, description)
+     ), fresh AS (
+       SELECT i.* FROM input i
+        WHERE NOT EXISTS (SELECT 1 FROM expenses e WHERE e.sheet_key = i.sheet_key)
+          AND NOT EXISTS (SELECT 1 FROM legacy_expense_items l WHERE l.sheet_key = i.sheet_key)
+     ), new_categories AS (
+       INSERT INTO expense_categories (name)
+       SELECT DISTINCT f.category_name FROM fresh f
+        WHERE NOT EXISTS (SELECT 1 FROM expense_categories c WHERE c.name = f.category_name)
+       RETURNING id, name
+     ), categories AS (
+       SELECT DISTINCT ON (name) id, name
+         FROM (SELECT id, name FROM expense_categories UNION ALL SELECT id, name FROM new_categories) c
+        ORDER BY name, id
+     ), rate AS (
+       SELECT coalesce((SELECT amount FROM prices WHERE key = 'vat_rate'), 18) AS r
+     )
+     INSERT INTO expenses (date, category_id, amount, note, vat_mode, vat_rate, sheet_key, updated_by)
+     SELECT make_date($6, f.month, 1), c.id, f.amount, coalesce(f.description, ''),
+            CASE WHEN make_date($6, f.month, 1) < DATE '2026-06-23' THEN 'exempt' ELSE 'included' END,
+            CASE WHEN make_date($6, f.month, 1) < DATE '2026-06-23' THEN 0 ELSE rate.r END,
+            f.sheet_key, 'Sheet import'
+       FROM fresh f
+       JOIN categories c ON c.name = f.category_name
+      CROSS JOIN rate
+     ON CONFLICT (sheet_key) WHERE sheet_key IS NOT NULL DO NOTHING
+     RETURNING id`,
+    [
+      items.map((p) => p.item.key),
+      items.map((p) => p.month),
+      items.map((p) => p.item.category),
+      items.map((p) => p.item.amount),
+      items.map((p) => p.item.description),
+      year,
+    ],
+  );
 
-  return { imported: pending.length, alreadyPresent };
+  return { imported: rows.length, alreadyPresent: items.length - rows.length };
 }
 
 /** Pulls any Sheet rows not yet in the DB. Existing rows are left untouched. */
 export async function importFromSheet(spreadsheetId: string): Promise<ImportResult> {
-  const year = new Date().getFullYear();
+  const year = Number(israelTodayIso().slice(0, 4));
   // Different tabs, different tables, no shared state — so the two Sheet
   // reads overlap instead of queueing behind each other.
   const [orders, expenses] = await Promise.all([
     importOrders(spreadsheetId, year),
-    importExpenses(spreadsheetId),
+    importExpenses(spreadsheetId, year),
   ]);
 
   return {
     ordersImported: orders.imported,
     ordersAlreadyPresent: orders.alreadyPresent,
     ordersUndated: orders.undated,
+    ordersMoved: orders.moved,
     expenseItemsImported: expenses.imported,
     expenseItemsAlreadyPresent: expenses.alreadyPresent,
   };

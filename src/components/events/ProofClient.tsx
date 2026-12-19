@@ -1,5 +1,6 @@
 "use client";
 
+import { usePoll } from "@/components/usePoll";
 import { useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { JellyHop } from "@/components/JellyLoader";
@@ -52,35 +53,26 @@ export function HandOverStatus({
   onHanded?: () => void;
 }) {
   const [at, setAt] = useState(handedAt);
-  // Held in a ref so a parent's inline callback does not restart the poll.
-  const handed = useRef(onHanded);
-  useEffect(() => {
-    handed.current = onHanded;
-  }, [onHanded]);
-
-  useEffect(() => {
-    if (at) return;
-    let live = true;
-    const check = async () => {
-      if (document.visibilityState !== "visible") return;
-      try {
-        const response = await fetch(`/pay/${token}/handed`, { cache: "no-store" });
-        if (!response.ok) return;
-        const body = (await response.json()) as { handedAt?: string | null };
-        if (live && body.handedAt) {
-          setAt(body.handedAt);
-          handed.current?.();
-        }
-      } catch {
-        // A dropped connection at a market is ordinary; the next tick retries.
-      }
-    };
-    const timer = setInterval(check, 3000);
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  }, [at, token]);
+  // Every 3s while a hand-over is likely, every 30s after ten minutes,
+  // and not at all after two hours: a screen left open in a pocket
+  // should not ask our server for ever. Reopening the page starts again.
+  const startedAt = useRef(0);
+  const ticks = useRef(0);
+  usePoll(at ? null : token, 3000, async ({ stop, live }) => {
+    if (startedAt.current === 0) startedAt.current = Date.now();
+    ticks.current += 1;
+    const elapsed = Date.now() - startedAt.current;
+    if (elapsed > 2 * 60 * 60_000) return stop();
+    if (elapsed > 10 * 60_000 && ticks.current % 10 !== 0) return;
+    const response = await fetch(`/pay/${token}/handed`, { cache: "no-store" });
+    if (!response.ok) return;
+    const body = (await response.json()) as { handedAt?: string | null };
+    if (live() && body.handedAt) {
+      stop();
+      setAt(body.handedAt);
+      onHanded?.();
+    }
+  });
 
   if (at) {
     return (

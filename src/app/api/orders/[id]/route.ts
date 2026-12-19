@@ -6,6 +6,7 @@ import { callerIsAdmin, refuseSignedOut } from "@/lib/guard";
 import { MONEY_FIELDS, movesPricedLines, redactOrder, withStoredMoney } from "@/lib/redact";
 import { parseOrderInput, parseOrderPatch, parseRowId } from "@/lib/validate";
 import { badRequest, readJson } from "@/lib/requestBody";
+import { NotFoundError } from "@/lib/db";
 
 export const runtime = "nodejs";
 
@@ -64,8 +65,8 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/orders
       const parsed = parseOrderInput(body);
       if (!parsed.ok) return badRequest(parsed.error);
       let input: OrderInput = parsed.value;
+      const stored = admin ? null : await getOrderMoney(id);
       if (!admin) {
-        const stored = await getOrderMoney(id);
         if (!stored) return NextResponse.json({ error: "No such order." }, { status: 404 });
         if (movesPricedLines(input, stored)) {
           return NextResponse.json(
@@ -75,7 +76,12 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/orders
         }
         input = withStoredMoney(input, stored);
       }
-      const saved = await updateOrder(id, input, expectedUpdatedAt, editor);
+      // A staff save is always guarded, by what the caller sent or else by
+      // the version the money above was read from: unguarded, an admin's
+      // repricing landing between that read and this write would be put
+      // back by the kitchen marking the order delivered.
+      const guard = expectedUpdatedAt ?? (admin ? undefined : stored?.updatedAt);
+      const saved = await updateOrder(id, input, guard, editor);
       // Keep every connected Google Calendar in step — only once something
       // was written, and after the answer has gone (see calendarSync.ts).
       scheduleCalendarSync(request.nextUrl.origin);
@@ -89,9 +95,9 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/orders
       }
       const parsed = parseOrderPatch(body);
       if (!parsed.ok) return badRequest(parsed.error);
-      await updateOrderFields(id, parsed.value, expectedUpdatedAt, editor);
+      const updatedAt = await updateOrderFields(id, parsed.value, expectedUpdatedAt, editor);
       scheduleCalendarSync(request.nextUrl.origin);
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({ ok: true, updatedAt });
     }
     return NextResponse.json({ error: 'Body needs a "mode" of "replace" or "patch".' }, { status: 400 });
   } catch (error) {
@@ -103,6 +109,7 @@ export async function PATCH(request: NextRequest, ctx: RouteContext<"/api/orders
         { status: 409 },
       );
     }
+    if (error instanceof NotFoundError) return NextResponse.json({ error: error.message }, { status: 404 });
     console.error(`Failed to update order ${id}:`, error);
     return NextResponse.json({ error: "Failed to update order." }, { status: 500 });
   }

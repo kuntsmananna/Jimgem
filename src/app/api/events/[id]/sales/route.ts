@@ -5,6 +5,7 @@ import { recordSale } from "@/lib/eventSales";
 import { PaymentLinkError } from "@/lib/paymentLinks";
 import { parseRowId, parseSaleItems } from "@/lib/validate";
 import { badRequest, readJson } from "@/lib/requestBody";
+import { publicMessage } from "@/lib/publicError";
 
 export const runtime = "nodejs";
 
@@ -35,8 +36,8 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/events/
     return NextResponse.json(sale);
   } catch (error) {
     if (error instanceof PaymentLinkError) return badRequest(error.message);
-    const message = error instanceof Error ? error.message : "SUMIT did not answer.";
-    console.error("Sale failed:", error);
-    return NextResponse.json({ error: `Couldn't start the card payment: ${message}` }, { status: 502 });
+    const message = publicMessage(error, "Sale failed", "something went wrong on our side.");
+    const what = body.method === "card" ? "Couldn't start the card payment" : "Couldn't record the sale";
+    return NextResponse.json({ error: `${what}: ${message}` }, { status: body.method === "card" ? 502 : 500 });
   }
 }

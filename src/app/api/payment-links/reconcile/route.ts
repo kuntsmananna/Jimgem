@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { refuseNonAdmin } from "@/lib/guard";
 import { reconcileOpenLinks } from "@/lib/paymentLinks";
+import { publicMessage } from "@/lib/publicError";
 
 export const runtime = "nodejs";
 
@@ -16,6 +17,7 @@ export async function POST() {
   try {
     return NextResponse.json(await reconcileOpenLinks());
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "The check failed." }, { status: 502 });
+    const message = publicMessage(error, "Payment check failed", "The check failed.");
+    return NextResponse.json({ error: message }, { status: 502 });
   }
 }

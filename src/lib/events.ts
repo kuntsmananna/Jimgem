@@ -12,6 +12,7 @@
  * writes nothing at all and is reported as a conflict.
  */
 
+import { randomBytes } from "node:crypto";
 import { getDb, isMissingColumn, isMissingTable } from "./db";
 import { StaleWriteError } from "./orders";
 import type { DealKind, EventInput, EventStatus, PayMode, QrMode, SaleEvent } from "./eventTypes";
@@ -183,8 +184,8 @@ export async function createEvent(input: EventInput, editor?: string): Promise<n
   const children = childJson(input);
   const { rows } = await getDb().query<{ id: number }>(
     `WITH ev AS (
-       INSERT INTO events (name, date, starts_at, ends_at, location, pay_mode, qr_mode, count_stock, seller_ids, status, notes, updated_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $13, $14)
+       INSERT INTO events (name, date, starts_at, ends_at, location, pay_mode, qr_mode, count_stock, seller_ids, status, notes, updated_by, public_token)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $13, $14, $15)
        RETURNING id
      ), prod AS (
        INSERT INTO event_products (event_id, preset_id, price, brought, position)
@@ -194,7 +195,11 @@ export async function createEvent(input: EventInput, editor?: string): Promise<n
        SELECT ev.id, x.kind, x.min_qty, x.price, x.percent, COALESCE(x.preset_ids, '{}'), x.position FROM ev, ${DEAL_RECORDS}
      )
      SELECT id FROM ev`,
-    [...eventValues(input), children.products, children.deals, input.notes, editor ?? null],
+    // The shop's address is printed on signs anyone can photograph, so it
+    // comes from the crypto generator here rather than from the column's
+    // default, which is `md5(random())` — not a source meant for secrets.
+    // 20 characters, the same length as the default's.
+    [...eventValues(input), children.products, children.deals, input.notes, editor ?? null, randomBytes(15).toString("base64url")],
   );
   return rows[0].id;
 }

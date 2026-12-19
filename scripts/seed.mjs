@@ -44,10 +44,12 @@ const EXPENSE_CATEGORIES = [
 ];
 
 for (const f of FLAVORS) {
+  // `flavors.name` has no unique constraint, so ON CONFLICT never fired and
+  // every run added the whole list again. Checked by name, like the others.
   await sql`
     INSERT INTO flavors (name, color_glow, color_base, color_shadow, is_alcoholic)
-    VALUES (${f.name}, ${f.glow}, ${f.base}, ${f.shadow}, ${f.alcoholic})
-    ON CONFLICT DO NOTHING
+    SELECT ${f.name}, ${f.glow}, ${f.base}, ${f.shadow}, ${f.alcoholic}
+     WHERE NOT EXISTS (SELECT 1 FROM flavors WHERE name = ${f.name})
   `;
 }
 

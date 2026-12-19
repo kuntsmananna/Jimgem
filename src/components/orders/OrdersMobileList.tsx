@@ -25,7 +25,7 @@ import { Figure } from "@/components/Figure";
 import { usePaymentMethods } from "./PaymentMethodsContext";
 import { EventTypeChip } from "./EventTypeChip";
 import { StageChip } from "./StageChip";
-import { extraSlots } from "./OrdersTable";
+import { extraSlots } from "./extraSlots";
 
 /**
  * The Orders page on a phone: one card per order, under a heading per day.
